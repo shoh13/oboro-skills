@@ -183,15 +183,22 @@ def window_full(out, stop_at):
 
 
 def load_runs(out):
-    """Every recorded run, with `invalid` also set for runs listed in OUT/excluded.jsonl
-    ({"case", "arm", "tag", "reason"}: runs that measured the harness, not the skill)."""
+    """Every recorded run, corrected by OUT/excluded.jsonl. A row {"case", "arm", "tag", "reason"} marks those
+    runs invalid (they measured the harness, not the skill); a row {"case", "grader", "reason"} drops a grader
+    that turned out to be wrong and recomputes the score without it (every grader here has weight 1)."""
     runs = [json.loads(l) for l in (out / "runs.jsonl").read_text().splitlines()] if (out / "runs.jsonl").exists() else []
-    excluded = out / "excluded.jsonl"
-    drop = {(x["case"], x["arm"], x["tag"]) for x in map(json.loads, excluded.read_text().splitlines())} \
-        if excluded.exists() else set()
+    rows = [json.loads(l) for l in (out / "excluded.jsonl").read_text().splitlines()] if (out / "excluded.jsonl").exists() else []
+    drop = {(x["case"], x["arm"], x["tag"]) for x in rows if "grader" not in x}
+    bad = {(x["case"], x["grader"]) for x in rows if "grader" in x}
     for r in runs:
         if (r["case"], r["arm"], r["tag"]) in drop:
             r["invalid"] = True
+        gone = [n for n in r["graders"] if (r["case"], n) in bad]
+        if gone:
+            for n in gone:
+                del r["graders"][n]
+            scored = [n for n in r["graders"] if not n.startswith(("fired", "fmt-"))]
+            r["score"] = round(sum(r["graders"][n] for n in scored) / len(scored), 4) if scored else 0.0
     return runs
 
 
@@ -445,7 +452,12 @@ def spread(xs):
 
 
 def mean(xs):
+    xs = [x for x in xs if x == x]
     return statistics.mean(xs) if xs else float("nan")
+
+
+def fmt(x, form="{:.2f}"):
+    return "—" if x != x else form.format(x)
 
 
 def cmd_table(a):
@@ -461,51 +473,56 @@ def cmd_table(a):
         w, ab = arms.get("with", []), arms.get("ablated", [])
         ws, abs_ = [r["score"] for r in w], [r["score"] for r in ab]
         fired = [r for r in w if r["fired"] in ("yes", "named")]
-        row = {"skill": skill, "case": case, "with": ws, "ablated": abs_, "delta": mean(ws) - mean(abs_),
-               "delta_fired": mean([r["score"] for r in fired]) - mean(abs_) if fired else float("nan"),
-               "spread": max(spread(ws), spread(abs_)), "fired": f"{len(fired)}/{len(w)}",
-               "named": any(r["fired"] == "named" for r in w),
-               "fmt": {n: f"{sum(r['graders'].get(n, False) for r in w)}/{len(w)} vs "
+        both = bool(w and ab)
+        row = {"skill": skill, "case": case, "with": ws, "ablated": abs_, "both": both,
+               "delta": mean(ws) - mean(abs_) if both else float("nan"),
+               "delta_fired": mean([r["score"] for r in fired]) - mean(abs_) if fired and ab else float("nan"),
+               "spread": max(spread(ws), spread(abs_)) if both else float("nan"),
+               "n_fired": len(fired), "n_with": len(w), "named": any(r["fired"] == "named" for r in w),
+               "fmt": {n: f"{sum(r['graders'].get(n, False) for r in w)}/{len(w)} 対 "
                           f"{sum(r['graders'].get(n, False) for r in ab)}/{len(ab)}"
-                       for n in sorted({n for r in w + ab for n in r["graders"] if n.startswith('fmt-')})},
+                       for n in sorted({n for r in w + ab for n in r["graders"] if n.startswith("fmt-")})},
                "tok": (mean([r["tokens_in"] for r in w]), mean([r["tokens_in"] for r in ab])),
                "turns": (mean([r["turns"] or 0 for r in w]), mean([r["turns"] or 0 for r in ab])),
-               "usd": (sum(r["cost_agent"] + r["cost_judge"] for r in w), sum(r["cost_agent"] + r["cost_judge"] for r in ab)),
+               "usd": (mean([r["cost_agent"] + r["cost_judge"] for r in w]),
+                       mean([r["cost_agent"] + r["cost_judge"] for r in ab])),
                "graders": {n: (sum(r["graders"].get(n, False) for r in w), sum(r["graders"].get(n, False) for r in ab))
                            for n in sorted({n for r in w + ab for n in r["graders"]})}, "n": (len(w), len(ab))}
         case_rows.append(row)
         skill_rows.setdefault(skill, []).append(row)
 
     def verdict(rows):
-        fired = sum(int(r["fired"].split("/")[0]) for r in rows)
-        if not fired:
+        rows = [r for r in rows if r["both"]]
+        if not rows:
+            return "未計測"
+        if not sum(r["n_fired"] for r in rows):
             return "起動せず（単位 4 へ）"
-        deltas = [r["delta_fired"] for r in rows if r["delta_fired"] == r["delta_fired"]]
-        d, s = mean(deltas), mean([r["spread"] for r in rows])
+        d, s = mean([r["delta_fired"] for r in rows]), mean([r["spread"] for r in rows])
         if abs(d) <= s:
             return "候補（差が揺れの幅に収まる）"
         return "上積みあり" if d > 0 else "逆効果"
 
-    print("| スキル | 起動 | WITH | 1 件抜き | 差 | 起動した回の差 | 揺れの幅 | 入力トークン WITH/抜き | 手数 WITH/抜き | USD | 判定 |")
+    print("| スキル | 起動 | WITH | 1 件抜き | 差 | 起動した回の差 | 揺れの幅 | 入力トークン（WITH / 抜き） | 手数（WITH / 抜き） | USD / 回（WITH / 抜き） | 判定 |")
     print("| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |")
     for skill, rows in sorted(skill_rows.items()):
         w = [x for r in rows for x in r["with"]]
         ab = [x for r in rows for x in r["ablated"]]
-        fired = "名前で呼ぶ" if all(r["named"] for r in rows) else \
-            f"{sum(int(r['fired'].split('/')[0]) for r in rows)}/{sum(int(r['fired'].split('/')[1]) for r in rows)}"
-        print(f"| {skill} | {fired} | {mean(w):.2f} | {mean(ab):.2f} | {mean([r['delta'] for r in rows]):+.2f} | "
-              f"{mean([r['delta_fired'] for r in rows if r['delta_fired'] == r['delta_fired']]):+.2f} | "
-              f"{mean([r['spread'] for r in rows]):.2f} | {mean([r['tok'][0] for r in rows]) / 1000:.0f}k/"
-              f"{mean([r['tok'][1] for r in rows]) / 1000:.0f}k | {mean([r['turns'][0] for r in rows]):.0f}/"
-              f"{mean([r['turns'][1] for r in rows]):.0f} | {sum(r['usd'][0] + r['usd'][1] for r in rows):.2f} | "
-              f"{verdict(rows)} |")
-    print("\n| ケース | 回数 WITH/抜き | WITH の各回 | 1 件抜きの各回 | 起動 | 採点ごとの合格（WITH/抜き） | 形式（fmt-） |")
+        fired = "名前で呼ぶ" if all(r["named"] or not r["n_with"] for r in rows) and any(r["named"] for r in rows) else \
+            f"{sum(r['n_fired'] for r in rows)}/{sum(r['n_with'] for r in rows)}"
+        print(f"| {skill} | {fired} | {fmt(mean(w))} | {fmt(mean(ab))} | {fmt(mean([r['delta'] for r in rows]), '{:+.2f}')} | "
+              f"{fmt(mean([r['delta_fired'] for r in rows]), '{:+.2f}')} | {fmt(mean([r['spread'] for r in rows]))} | "
+              f"{fmt(mean([r['tok'][0] for r in rows]) / 1000, '{:.0f}k')} / {fmt(mean([r['tok'][1] for r in rows]) / 1000, '{:.0f}k')} | "
+              f"{fmt(mean([r['turns'][0] for r in rows]), '{:.0f}')} / {fmt(mean([r['turns'][1] for r in rows]), '{:.0f}')} | "
+              f"{fmt(mean([r['usd'][0] for r in rows]))} / {fmt(mean([r['usd'][1] for r in rows]))} | {verdict(rows)} |")
+    print("\n| ケース | 回数（WITH / 抜き） | WITH の各回 | 1 件抜きの各回 | 起動 | 採点ごとの合格（WITH / 抜き） | 形式（fmt-） |")
     print("| --- | --- | --- | --- | --- | --- | --- |")
     for r in case_rows:
-        g = ", ".join(f"{n} {a}/{b}" for n, (a, b) in r["graders"].items() if not n.startswith("fmt-"))
-        print(f"| {r['case']} | {r['n'][0]}/{r['n'][1]} | {' '.join(f'{x:.2f}' for x in r['with'])} | "
-              f"{' '.join(f'{x:.2f}' for x in r['ablated'])} | {'名前' if r['named'] else r['fired']} | {g} | "
-              f"{'; '.join(f'{k} {v}' for k, v in r['fmt'].items()) or '-'} |")
+        g = ", ".join(f"{n} {a}/{b}" for n, (a, b) in r["graders"].items() if not n.startswith(("fmt-", "fired")))
+        fired = "名前" if r["named"] else f"{r['n_fired']}/{r['n_with']}"
+        with_runs = " ".join(f"{x:.2f}" for x in r["with"]) or "—"
+        ablated_runs = " ".join(f"{x:.2f}" for x in r["ablated"]) or "—"
+        forms = "; ".join(f"{k} {v}" for k, v in r["fmt"].items()) or "—"
+        print(f"| {r['case']} | {r['n'][0]} / {r['n'][1]} | {with_runs} | {ablated_runs} | {fired} | {g} | {forms} |")
     print(f"\n無効（利用上限で切れた回と excluded.jsonl の回。集計から除いた）: {len(invalid)}。費用の合計（定価の見積もり、採点を含む）: "
           f"USD {spent(out):.2f}")
 
