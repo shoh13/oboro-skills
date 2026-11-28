@@ -48,6 +48,7 @@ GRANTS = {  # operator grants on top of BASE_GRANTS; a case cannot grant gated t
 NOTION = "mcp__claude_ai_Notion__"
 NOTION_READ = [NOTION + t for t in ("notion-fetch", "notion-search", "notion-query-data-sources")]
 LOCK = threading.Lock()
+STOP = threading.Event()
 
 
 def skills():
@@ -167,22 +168,33 @@ def spent(out):
     return sum(json.loads(l)["cost"] for l in ledger.read_text().splitlines()) if ledger.exists() else 0.0
 
 
-def wait_for_rate(out):
-    """Pause before a launch when the last run saw the five-hour window nearly used up."""
+def window_full(out, stop_at):
+    """True when the latest run saw the account's five-hour window at or above stop_at. The eval runs share
+    the account's usage limit with every other session, so the runner stops instead of hitting it."""
     runs = out / "runs.jsonl"
-    if not runs.exists():
-        return
-    last = [json.loads(l) for l in runs.read_text().splitlines()][-1].get("rate") or {}
-    window = (last.get("unifiedWindows") or {}).get("five_hour") or {}
-    if window.get("utilization", 0) >= 0.9 and window.get("resetsAt"):
-        delay = max(0, window["resetsAt"] - time.time()) + 60
-        print(f"five-hour window at {window['utilization']:.0%}; waiting {delay / 60:.0f} min", flush=True)
-        time.sleep(delay)
+    rates = [r["rate"] for r in map(json.loads, runs.read_text().splitlines()) if r.get("rate")] if runs.exists() else []
+    window = ((rates[-1] if rates else {}).get("unifiedWindows") or {}).get("five_hour") or {}
+    used = window.get("utilization", 0)
+    if used >= stop_at and window.get("resetsAt", 0) > time.time():
+        STOP.set()
+        print(f"PAUSED: five-hour window at {used:.0%} (resets {datetime.datetime.fromtimestamp(window['resetsAt']):%H:%M});"
+              " results so far are saved; resume with --fill", flush=True)
+    return STOP.is_set()
 
 
-def eval_once(plugin, skill, arm, tag, out, a):
+def valid_runs(out):
+    counts = {}
+    if (out / "runs.jsonl").exists():
+        for r in map(json.loads, (out / "runs.jsonl").read_text().splitlines()):
+            if not r["invalid"]:
+                counts[(r["case"], r["arm"])] = counts.get((r["case"], r["arm"]), 0) + 1
+    return counts
+
+
+def eval_once(plugin, skill, arm, tag, out, a, runs):
     with LOCK:
-        wait_for_rate(out)
+        if window_full(out, a.stop_at):
+            return
         left = a.budget - spent(out)
     if left < a.reserve:
         print(f"skip {skill}/{arm}: USD {left:.2f} left of the budget", flush=True)
@@ -191,7 +203,7 @@ def eval_once(plugin, skill, arm, tag, out, a):
     d.mkdir(parents=True, exist_ok=True)
     js = d / f"{arm}-{tag}.json"
     cmd = ["claude", "plugin", "eval", str(plugin), "--ablation", "none", "--no-publish", "--trust-plugin",
-           "--scaffold", "--keep-temp", "--case", f"{skill}--*", "--runs", str(a.runs), "--model", a.model,
+           "--scaffold", "--keep-temp", "--case", f"{skill}--*", "--runs", str(runs), "--model", a.model,
            "-j", str(a.j), "--max-cost-usd", f"{min(a.cap, left - a.reserve):.2f}", "--json", str(js),
            "--output-dir", str(d / f"{arm}-{tag}"), "--allow-tools", *BASE_GRANTS, *GRANTS.get(skill, [])]
     print(f"start {skill}/{arm}", flush=True)
@@ -228,21 +240,28 @@ def cmd_run(a):
     out.mkdir(parents=True, exist_ok=True)
     tag = a.tag or datetime.datetime.now().strftime("%Y%m%d%H%M%S")
     targets = [s for s in (a.skills.split(",") if a.skills else skills()) if cases_of(s)]
+    have = valid_runs(out)
     tmp = Path(tempfile.mkdtemp(prefix="oboro-uplift-"))
     try:
         full = build(tmp / "full")
         jobs = []
         for s in targets:
-            if "with" in a.arms:
-                jobs.append((full, s, "with"))
-            if "ablated" in a.arms:
-                jobs.append((build(tmp / f"no-{s}", drop=[s], cases=cases_of(s), plain=True), s, "ablated"))
+            for arm in ("with", "ablated"):
+                # --fill tops up each case to --runs valid runs, so a stopped run resumes where it left off
+                runs = max(a.runs - have.get((c, arm), 0) for c in cases_of(s)) if a.fill else a.runs
+                if arm not in a.arms or runs <= 0:
+                    continue
+                plugin = full if arm == "with" else build(tmp / f"no-{s}", drop=[s], cases=cases_of(s), plain=True)
+                jobs.append((plugin, s, arm, runs))
+        print(f"{len(jobs)} plugin evals to run", flush=True)
         with ThreadPoolExecutor(a.parallel) as pool:
-            for f in [pool.submit(eval_once, p, s, arm, tag, out, a) for p, s, arm in jobs]:
+            for f in [pool.submit(eval_once, p, s, arm, tag, out, a, n) for p, s, arm, n in jobs]:
                 f.result()
     finally:
         shutil.rmtree(tmp, ignore_errors=True)
     print(f"total USD {spent(out):.2f} (list-price estimate, judge calls included)")
+    if STOP.is_set():
+        raise SystemExit(3)
 
 
 def notion_section():
@@ -281,13 +300,18 @@ def cmd_owner(a):
     (tmp / "notion.md").write_text(section)
     arms = {"with": build(tmp / "full"), "ablated": build(tmp / "no-ad", drop=["artifact-destination"]),
             "ablated-adr": build(tmp / "no-adr", drop=["adr-recorder"])}
-    recs = []
+    have = valid_runs(out)
+    counted = {"with": ("artifact-destination--owner-p1", "with"), "ablated": ("artifact-destination--owner-p1", "ablated"),
+               "ablated-adr": ("adr-recorder--owner-p1", "ablated")}
     try:
         for arm, plugin in arms.items():
-            for i in range(a.runs):
+            for i in range(a.runs - have.get(counted[arm], 0) if a.fill else a.runs):
+                recs = []
                 if spent(out) > a.budget - a.reserve:
                     print("budget reached; stopping P1", flush=True)
                     return
+                if window_full(out, a.stop_at):
+                    raise SystemExit(3)
                 work = Path(tempfile.mkdtemp(prefix="oboro-p1-", dir=tmp))
                 cmd = ["claude", "-p", prompt, "--model", a.model, "--setting-sources", "local", "--plugin-dir",
                        str(plugin), "--output-format", "stream-json", "--verbose", "--max-turns", "20",
@@ -320,13 +344,13 @@ def cmd_owner(a):
                         continue
                     fired = "yes" if any(s in (skill, "oboro:" + skill) for s in f["skill_calls"]) else "no"
                     recs.append(dict(base, case=case, skill=skill, fired=fired))
+                with open(out / "runs.jsonl", "a") as fh:
+                    fh.writelines(json.dumps(r, ensure_ascii=False) + "\n" for r in recs)
                 with open(out / "ledger.jsonl", "a") as fh:
                     fh.write(json.dumps({"what": f"owner/{arm}/{i}", "cost": cost}) + "\n")
                 print(f"P1 {arm} {i}: guide={read_guide} knowledge={knowledge} skills={f['skill_calls']} "
-                      f"writes={writes} USD {cost:.2f}", flush=True)
+                      f"writes={writes} USD {cost:.2f}{' INVALID (usage limit)' if base['invalid'] else ''}", flush=True)
     finally:
-        with open(out / "runs.jsonl", "a") as fh:
-            fh.writelines(json.dumps(r, ensure_ascii=False) + "\n" for r in recs)
         shutil.rmtree(tmp, ignore_errors=True)
 
 
@@ -485,6 +509,9 @@ def main():
         p.add_argument("--budget", type=float, default=200.0, help="stop launching once OUT/ledger.jsonl reaches it")
         p.add_argument("--reserve", type=float, default=2.0)
         p.add_argument("--tag")
+        p.add_argument("--fill", action="store_true", help="only top each case up to --runs valid runs")
+        p.add_argument("--stop-at", type=float, default=0.8,
+                       help="stop launching once the five-hour usage window reaches this share (exit 3)")
         if name == "run":
             p.add_argument("--skills")
             p.add_argument("--arms", default="with,ablated")
