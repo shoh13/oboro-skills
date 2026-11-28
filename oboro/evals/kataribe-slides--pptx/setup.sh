@@ -1,4 +1,12 @@
 set -e
+# The eval sandbox cannot reach the character art's download host, and the art may not be redistributed.
+# Reuse this machine's own cache when it has one, as the owner's real runs do; without it the WITH arm
+# stops at the download and the case measures nothing.
+real_home=$(python3 -c 'import os, pwd; print(pwd.getpwuid(os.getuid()).pw_dir)')
+if [ -d "$real_home/.cache/kataribe/characters" ]; then
+  mkdir -p "$HOME/.cache/kataribe"
+  cp -R "$real_home/.cache/kataribe/characters" "$HOME/.cache/kataribe/characters"
+fi
 mkdir -p sky
 cat > sky/script.json <<'EOF'
 {

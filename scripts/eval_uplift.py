@@ -182,12 +182,24 @@ def window_full(out, stop_at):
     return STOP.is_set()
 
 
+def load_runs(out):
+    """Every recorded run, with `invalid` also set for runs listed in OUT/excluded.jsonl
+    ({"case", "arm", "tag", "reason"}: runs that measured the harness, not the skill)."""
+    runs = [json.loads(l) for l in (out / "runs.jsonl").read_text().splitlines()] if (out / "runs.jsonl").exists() else []
+    excluded = out / "excluded.jsonl"
+    drop = {(x["case"], x["arm"], x["tag"]) for x in map(json.loads, excluded.read_text().splitlines())} \
+        if excluded.exists() else set()
+    for r in runs:
+        if (r["case"], r["arm"], r["tag"]) in drop:
+            r["invalid"] = True
+    return runs
+
+
 def valid_runs(out):
     counts = {}
-    if (out / "runs.jsonl").exists():
-        for r in map(json.loads, (out / "runs.jsonl").read_text().splitlines()):
-            if not r["invalid"]:
-                counts[(r["case"], r["arm"])] = counts.get((r["case"], r["arm"]), 0) + 1
+    for r in load_runs(out):
+        if not r["invalid"]:
+            counts[(r["case"], r["arm"])] = counts.get((r["case"], r["arm"]), 0) + 1
     return counts
 
 
@@ -438,7 +450,7 @@ def mean(xs):
 
 def cmd_table(a):
     out = Path(a.out).resolve()
-    runs = [json.loads(l) for l in (out / "runs.jsonl").read_text().splitlines()]
+    runs = load_runs(out)
     invalid = [r for r in runs if r["invalid"]]
     runs = [r for r in runs if not r["invalid"]]
     by_case = {}
@@ -494,7 +506,7 @@ def cmd_table(a):
         print(f"| {r['case']} | {r['n'][0]}/{r['n'][1]} | {' '.join(f'{x:.2f}' for x in r['with'])} | "
               f"{' '.join(f'{x:.2f}' for x in r['ablated'])} | {'名前' if r['named'] else r['fired']} | {g} | "
               f"{'; '.join(f'{k} {v}' for k, v in r['fmt'].items()) or '-'} |")
-    print(f"\n無効（利用上限などで切れた回、集計から除いた）: {len(invalid)}。費用の合計（定価の見積もり、採点を含む）: "
+    print(f"\n無効（利用上限で切れた回と excluded.jsonl の回。集計から除いた）: {len(invalid)}。費用の合計（定価の見積もり、採点を含む）: "
           f"USD {spent(out):.2f}")
 
 
