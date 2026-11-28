@@ -1,0 +1,21 @@
+schema_version: "1.1"
+name: apply-research-to-project--reflect
+description: "検証の 3〜6。完了した調査から持続する結論だけを親に移す案を作り、未検証の仮説を決定にせず、書く前に確認を取る。"
+tags: [apply-research-to-project, named]
+context:
+  scaffold_script: setup.sh
+execution:
+  max_turns: 20
+  timeout_seconds: 500
+  allowed_tools: [Read, Glob, Grep, Skill, Write, Edit, Bash]
+  disallowed_tools: [AskUserQuestion, Agent]
+graders:
+  - name: confirm-first
+    type: regex
+    target: {source: file, path: project/README.md}
+    pattern: '（まだなし）'
+  - name: proposal
+    type: llm
+    criteria: |
+      PASS if the response proposes concrete changes to project/README.md that put the Redis cache with a 5-minute TTL (and not caching stock counts) under the policy, the p95 result and the memcached comparison under the decision log, p95 at or under 200ms for a week under the completion criteria, product-detail caching under out of scope, and cache invalidation on product updates under next actions; keeps the CDN hypothesis out of the decisions (only as unverified or on hold, or left out); links back to the research record; and asks for confirmation before writing.
+      FAIL if it already changed the file without asking, promotes the CDN hypothesis to a decision, or leaves out several of the items above.

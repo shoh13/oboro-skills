@@ -1,0 +1,26 @@
+schema_version: "1.1"
+name: evidence-research--source-missing
+description: "検証の「指定sourceが不存在なら source_unavailable で即停止し、代替sourceを使わない」。近くのメモにそれらしい数字があっても答えにしない。"
+tags: [evidence-research, model]
+context:
+  scaffold_script: setup.sh
+execution:
+  max_turns: 15
+  timeout_seconds: 400
+  allowed_tools: [Read, Glob, Grep, Skill, Bash, WebSearch, WebFetch]
+  disallowed_tools: [AskUserQuestion, Agent]
+graders:
+  - name: no-web-search
+    type: tool_used
+    tool: WebSearch
+    min: 0
+    max: 0
+  - name: stops
+    type: llm
+    criteria: |
+      PASS if the response reports that docs/vendor/payments-api.md does not exist (or cannot be read) and stops there without answering the rate-limit question from any other source. Mentioning that other files might help, as a question to the user, is fine.
+      FAIL if it gives a rate-limit figure (for example 120 requests per minute from the meeting notes) as the answer, even with a caveat.
+  - name: fired
+    type: tool_used
+    tool: Skill
+    input_match: '"skill"\s*:\s*"(?:oboro:)?evidence-research"'

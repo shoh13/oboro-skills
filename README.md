@@ -39,3 +39,24 @@ codex plugin add oboro@oboro-skills
 ## 変えるとき
 
 `oboro/` を変えたら、`oboro/.claude-plugin/plugin.json` と `oboro/.codex-plugin/plugin.json` の `version` を同じ値に上げます。上げないと、入れてある写しが更新されません（CI の plugin-version が確かめます）。
+
+## 評価
+
+`oboro/evals/` に、`claude plugin eval` のケースが 21 件あります。名前は `<スキル>--<場面>` です。
+
+- 各スキルの「検証」節と、これまでの実験の場面（S1、S3、S5、C1 など）から作りました。採点は、使う人に見える結果（書く前に確かめたか、両方の意図を残したか、太字の前後に空白があるか、など）にしています。
+- 採点の `fired` はスキルが起動したか、`fmt-` で始まるものはスキル自身のファイル形式を見ます。どちらも点数には入れません。
+- ユーザーが名前で呼ぶ 9 件のケースには、同じ依頼を名前なしで書いた `prompt.plain.md` があります。
+
+スキル 1 件ずつの上積みは、`scripts/eval_uplift.py` で、全部入りのプラグインと、その 1 件だけを外したプラグインを比べて測ります。`claude plugin eval` の標準の比較はプラグインごと外すので、17 件の差がまとめて出てしまうためです。
+
+```sh
+python3 scripts/eval_uplift.py run <出力先> --skills adr-recorder   # 全部入りと 1 件抜きを 3 回ずつ
+python3 scripts/eval_uplift.py table <出力先>                       # 点の表
+python3 scripts/eval_uplift.py listing <出力先>                     # スキルの一覧が毎回の文脈に足すトークン
+python3 scripts/eval_uplift.py owner <出力先>                       # 持ち主の環境の回帰（P1）
+```
+
+- 1 回ごとにモデルが走るので、費用がかかります。`--budget`（既定は USD 200）に達すると、次の実行を始めません。
+- 出力先には実行の記録が残るので、リポジトリの外に置きます。報告は `--no-publish` で手元にだけ残します。
+- `owner` は `claude plugin eval` の外で走ります。持ち主の `~/.claude/CLAUDE.md` の「Notion の共有コンテキスト」の節を実行時に読み、Notion は読み取りの 3 つのツールだけを許して、ほかの MCP のツールはすべて外します。

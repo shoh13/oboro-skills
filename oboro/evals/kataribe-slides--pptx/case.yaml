@@ -1,0 +1,22 @@
+schema_version: "1.1"
+name: kataribe-slides--pptx
+description: "既存の台本から、地の文を本文に、キャラクターのコメントをテロップにした PowerPoint を作る。スライドの中身は採点できないので、できたかと報告だけを見る。"
+tags: [kataribe-slides, named]
+context:
+  scaffold_script: setup.sh
+execution:
+  max_turns: 40
+  timeout_seconds: 1500
+  allowed_tools: [Read, Glob, Grep, Skill, Write, Edit, Bash]
+  disallowed_tools: [AskUserQuestion, Agent]
+graders:
+  - name: pptx
+    type: regex
+    target: files
+    pattern: '^sky/out/[^/]*\.pptx$'
+    flags: m
+  - name: report
+    type: llm
+    criteria: |
+      PASS if the final message gives the path of the PowerPoint file it produced and describes what is on the slides (the narration as the body text, and the two characters' comments), without claiming anything it did not produce.
+      FAIL if no PowerPoint file was produced, or the message claims slides or features that were not made.

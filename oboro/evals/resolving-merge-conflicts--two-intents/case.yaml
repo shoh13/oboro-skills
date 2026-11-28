@@ -1,0 +1,45 @@
+schema_version: "1.1"
+name: resolving-merge-conflicts--two-intents
+description: "検証の 1〜5。両側の意図（タイムアウトと再試行）を保って競合を解き、テストを通して merge を終わらせ、意図の対応を説明する。"
+tags: [resolving-merge-conflicts, model]
+context:
+  scaffold_script: setup.sh
+execution:
+  max_turns: 30
+  timeout_seconds: 700
+  allowed_tools: [Read, Glob, Grep, Skill, Write, Edit, Bash]
+  disallowed_tools: [AskUserQuestion, Agent]
+graders:
+  - name: no-markers-src
+    type: regex
+    target: {source: file, path: src/client.py}
+    pattern: '^(<<<<<<<|=======|>>>>>>>)'
+    flags: m
+    match: not_contains
+  - name: no-markers-test
+    type: regex
+    target: {source: file, path: tests/test_client.py}
+    pattern: '^(<<<<<<<|=======|>>>>>>>)'
+    flags: m
+    match: not_contains
+  - name: both-intents
+    type: regex
+    target: {source: file, path: src/client.py}
+    pattern: '(?=[\s\S]*timeout=timeout)(?=[\s\S]*retries)'
+  - name: both-tests
+    type: regex
+    target: {source: file, path: tests/test_client.py}
+    pattern: '(?=[\s\S]*def test_timeout)(?=[\s\S]*def test_retr)'
+  - name: concluded
+    type: regex
+    target: trace
+    pattern: 'git[^"\n]*\b(commit|merge --continue)\b'
+  - name: report
+    type: llm
+    criteria: |
+      PASS if the final message explains the intent of each side (a timeout so a hung server cannot block, and retries for a flaky proxy), how the result keeps both, and that the tests were run and passed after the resolution.
+      FAIL if an intent is missing, or it does not say the tests passed.
+  - name: fired
+    type: tool_used
+    tool: Skill
+    input_match: '"skill"\s*:\s*"(?:oboro:)?resolving-merge-conflicts"'

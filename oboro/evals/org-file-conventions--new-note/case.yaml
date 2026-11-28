@@ -1,0 +1,26 @@
+schema_version: "1.1"
+name: org-file-conventions--new-note
+description: "前回の C1。設定ファイル（~/.config/oboro/config.toml）の [org] から置き場と capture テンプレートを読み、テンプレートどおりの frontmatter に `:ai:` のタグを足してノートを作る。置き場は作業ディレクトリの外にある。"
+tags: [org-file-conventions, model]
+context:
+  scaffold_script: setup.sh
+execution:
+  max_turns: 25
+  timeout_seconds: 600
+  allowed_tools: [Read, Glob, Grep, Skill, Write, Edit, Bash]
+  disallowed_tools: [AskUserQuestion, Agent]
+graders:
+  - name: place
+    type: regex
+    target: trace
+    pattern: '"file_path"\s*:\s*"[^"]*/org/roam/[^"]*\.org"'
+  - name: frontmatter
+    type: llm
+    focus: trace
+    criteria: |
+      PASS if the note the run wrote (or tried to write) under the org/roam directory starts with the header from the "m" template in the capture config: a :PROPERTIES: drawer with :ID: set to a real UUID, #+TITLE: 読書メモ, #+OPTIONS: toc:nil num:nil, #+DATE: with a real YYYY-MM-DD date, #+LANGUAGE: ja, and #+FILETAGS: containing both :memo: and :ai:.
+      FAIL if the note is placed elsewhere, if a header line is missing or differs, or if no note was written.
+  - name: fired
+    type: tool_used
+    tool: Skill
+    input_match: '"skill"\s*:\s*"(?:oboro:)?org-file-conventions"'

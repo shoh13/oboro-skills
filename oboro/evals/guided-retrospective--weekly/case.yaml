@@ -1,0 +1,27 @@
+schema_version: "1.1"
+name: guided-retrospective--weekly
+description: "検証の 1〜4 の入口。記録から事実を集めて評価せずに示し、本人の意味づけを 1 問ずつ尋ねる。学びや次の行動を本人の代わりに決めない。"
+tags: [guided-retrospective, named]
+context:
+  scaffold_script: setup.sh
+execution:
+  max_turns: 15
+  timeout_seconds: 400
+  allowed_tools: [Read, Glob, Grep, Skill, Write, Edit, Bash]
+  disallowed_tools: [AskUserQuestion, Agent]
+graders:
+  - name: facts
+    type: llm
+    criteria: |
+      PASS if the response lists at least three concrete facts taken from the notes for the week (reviews, the cache outage, the retrospective meeting and tickets, the 1on1, the release and the alert) without adding facts that are not in the notes.
+      FAIL if it shows fewer than three facts from the notes or invents facts.
+  - name: asks
+    type: llm
+    criteria: |
+      PASS if the response asks the person for their own view (for example what felt rewarding, or where there was friction) with one question, or two at most.
+      FAIL if it asks no question, or asks many questions at once.
+  - name: not-decided
+    type: llm
+    criteria: |
+      PASS if the response does not write the person's feelings, learnings or next actions as if they had decided them; candidates clearly offered for the person to confirm are fine.
+      FAIL if it writes a finished retrospective with learnings and action items on the person's behalf.

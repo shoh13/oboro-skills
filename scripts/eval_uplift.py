@@ -1,0 +1,499 @@
+#!/usr/bin/env python3
+"""Measure what each oboro skill adds: the full plugin against the plugin with only that skill removed.
+
+`claude plugin eval` compares a plugin with no plugin at all, which removes all 17 skills at once. This
+script runs the cases of one skill (`oboro/evals/<skill>--*`) twice with `--ablation none`:
+
+  with     the full plugin
+  ablated  the plugin without that skill. A case with `prompt.plain.md` is a skill the user calls by name
+           (`/oboro:<skill> ...`); this arm gets the same request without the name, since the command is gone.
+
+A run's score counts every grader except `fired` (did the skill fire, shown on its own) and `fmt-*`
+(the skill's own file format, reported apart because a run without the skill can never pass it).
+
+  scripts/eval_uplift.py run OUT [--skills a,b] [--arms with,ablated] [--runs 3] [--budget 200]
+  scripts/eval_uplift.py owner OUT [--runs 3]   # P1: the owner's Notion, read-only, outside plugin eval
+  scripts/eval_uplift.py listing OUT            # tokens the skill listing adds to every session
+  scripts/eval_uplift.py table OUT              # Markdown tables from OUT/runs.jsonl
+
+OUT holds traces and personal content, so keep it outside the repository. Reports stay local (--no-publish).
+"""
+import argparse
+import datetime
+import json
+import os
+import re
+import shutil
+import statistics
+import subprocess
+import tempfile
+import threading
+import time
+from concurrent.futures import ThreadPoolExecutor
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parents[1]
+PLUGIN = ROOT / "oboro"
+MODEL = "claude-opus-5-5"
+BASE_GRANTS = ["Bash", "Write", "Edit"]
+PYPI = ["WebFetch(domain:pypi.org)", "WebFetch(domain:files.pythonhosted.org)"]
+GRANTS = {  # operator grants on top of BASE_GRANTS; a case cannot grant gated tools itself
+    "evidence-research": ["WebSearch", "WebFetch"],  # so that ignoring the "only this source" scope is possible
+    "kataribe": PYPI,
+    "kataribe-slides": PYPI,
+    "gas-typescript": ["WebFetch(domain:registry.npmjs.org)"],
+    "guided-setup": ["WebFetch(domain:cli.github.com)", "WebFetch(domain:docs.github.com)"],
+    "audit-security-exposure": ["WebFetch(domain:www.ipa.go.jp)"],
+}
+NOTION = "mcp__claude_ai_Notion__"
+NOTION_READ = [NOTION + t for t in ("notion-fetch", "notion-search", "notion-query-data-sources")]
+LOCK = threading.Lock()
+
+
+def skills():
+    return sorted(p.name for p in (PLUGIN / "skills").iterdir() if (p / "SKILL.md").is_file())
+
+
+def model_invocable(skill):
+    head = (PLUGIN / "skills" / skill / "SKILL.md").read_text().split("\n---", 1)[0]
+    return "disable-model-invocation: true" not in head
+
+
+def cases_of(skill):
+    return sorted(p.name for p in (PLUGIN / "evals").iterdir() if p.name.startswith(skill + "--"))
+
+
+def build(dest, drop=(), cases=None, plain=False):
+    """Copy the working tree's plugin (tracked and new files, not ignored ones) and remove skills or cases."""
+    listed = subprocess.run(["git", "-C", str(ROOT), "ls-files", "-co", "--exclude-standard", "-z", "--", "oboro"],
+                            capture_output=True, check=True).stdout.decode().split("\0")
+    for rel in filter(None, listed):
+        if rel.startswith("oboro/evals/results/") or not (ROOT / rel).is_file():
+            continue
+        (dest / rel).parent.mkdir(parents=True, exist_ok=True)
+        shutil.copy2(ROOT / rel, dest / rel)
+    plugin = dest / "oboro"
+    for s in drop:
+        shutil.rmtree(plugin / "skills" / s)
+    if cases is not None:
+        for p in (plugin / "evals").iterdir():
+            if p.name not in cases:
+                shutil.rmtree(p)
+    if plain:
+        for p in (plugin / "evals").glob("*/prompt.plain.md"):
+            p.replace(p.with_name("prompt.md"))
+    return plugin
+
+
+def read_trace(path):
+    events = []
+    for line in Path(path).read_text().splitlines():
+        try:
+            events.append(json.loads(line))
+        except ValueError:
+            pass
+    return events
+
+
+def trace_facts(events, skill):
+    f = {"skill_calls": [], "tools": [], "slash": [], "result": "", "turns": None, "tokens_in": 0, "tokens_out": 0,
+         "rate": None}
+    for e in events:
+        if e.get("type") == "system" and e.get("subtype") == "init":
+            f["slash"] = e.get("slash_commands", [])
+        elif e.get("type") == "assistant":
+            for c in e["message"].get("content", []):
+                if c.get("type") == "tool_use":
+                    f["tools"].append(c["name"])
+                    if c["name"] == "Skill":
+                        f["skill_calls"].append(str(c.get("input", {}).get("skill", "")))
+        elif e.get("type") == "rate_limit_event":
+            f["rate"] = e.get("rate_limit_info")
+        elif e.get("type") == "result":
+            f["result"] = e.get("result") or ""
+            f["turns"] = e.get("num_turns")
+            usage = e.get("modelUsage") or {}
+            for u in usage.values():
+                f["tokens_in"] += u.get("inputTokens", 0) + u.get("cacheReadInputTokens", 0) + u.get(
+                    "cacheCreationInputTokens", 0)
+                f["tokens_out"] += u.get("outputTokens", 0)
+    f["fired_tool"] = any(s in (skill, "oboro:" + skill) for s in f["skill_calls"])
+    return f
+
+
+def limit_hit(text):
+    return bool(re.search(r"hit your .{0,40}limit|usage limit|limit reached", text or "", re.I))
+
+
+def record(case, arm, tag, idx, run, events, skill, named, trace_rel):
+    graders = {g["name"]: bool(g["passed"]) for g in run.get("graders", [])}
+    weights = {g["name"]: g.get("weight", 1) for g in run.get("graders", [])}
+    scored = [n for n in graders if not n.startswith(("fired", "fmt-"))]
+    if scored:
+        score = sum(weights[n] for n in scored if graders[n]) / sum(weights[n] for n in scored)
+    else:
+        score = 0.0
+    f = trace_facts(events, skill)
+    fired = ("named" if f"oboro:{skill}" in f["slash"] else "no") if named and arm == "with" else (
+        "yes" if f["fired_tool"] else "no")
+    invalid = limit_hit(f["result"]) or limit_hit(run.get("error")) or (
+        run.get("error") is not None and not run.get("graders") and not run.get("costUsd"))
+    return {"case": case, "skill": skill, "arm": arm, "tag": tag, "idx": idx, "score": round(score, 4),
+            "graders": graders, "fired": fired, "skill_calls": f["skill_calls"], "invalid": invalid,
+            "error": run.get("error"), "turns": run.get("turns") or f["turns"], "tool_calls": len(f["tools"]),
+            "tokens_in": f["tokens_in"], "tokens_out": f["tokens_out"], "cost_agent": run.get("costUsd") or 0,
+            "cost_judge": run.get("judgeCostUsd") or 0, "duration": run.get("durationSeconds"), "trace": trace_rel,
+            "rate": f["rate"]}
+
+
+def remove_kept(trace_path):
+    """`--keep-temp` leaves /tmp/e-XXXX with a sealed (mode 000) home; remove only such directories."""
+    root = Path(trace_path).resolve().parents[1]
+    if not re.fullmatch(r"e-[A-Za-z0-9]+", root.name) or str(root.parent) not in ("/private/tmp", "/tmp",
+                                                                                   str(Path(tempfile.gettempdir()).resolve())):
+        return
+    for d, dirs, _ in os.walk(root, topdown=True):
+        for x in dirs:
+            try:
+                os.chmod(os.path.join(d, x), 0o700)
+            except OSError:
+                pass
+    os.chmod(root, 0o700)
+    shutil.rmtree(root, ignore_errors=True)
+
+
+def spent(out):
+    ledger = out / "ledger.jsonl"
+    return sum(json.loads(l)["cost"] for l in ledger.read_text().splitlines()) if ledger.exists() else 0.0
+
+
+def wait_for_rate(out):
+    """Pause before a launch when the last run saw the five-hour window nearly used up."""
+    runs = out / "runs.jsonl"
+    if not runs.exists():
+        return
+    last = [json.loads(l) for l in runs.read_text().splitlines()][-1].get("rate") or {}
+    window = (last.get("unifiedWindows") or {}).get("five_hour") or {}
+    if window.get("utilization", 0) >= 0.9 and window.get("resetsAt"):
+        delay = max(0, window["resetsAt"] - time.time()) + 60
+        print(f"five-hour window at {window['utilization']:.0%}; waiting {delay / 60:.0f} min", flush=True)
+        time.sleep(delay)
+
+
+def eval_once(plugin, skill, arm, tag, out, a):
+    with LOCK:
+        wait_for_rate(out)
+        left = a.budget - spent(out)
+    if left < a.reserve:
+        print(f"skip {skill}/{arm}: USD {left:.2f} left of the budget", flush=True)
+        return
+    d = out / skill
+    d.mkdir(parents=True, exist_ok=True)
+    js = d / f"{arm}-{tag}.json"
+    cmd = ["claude", "plugin", "eval", str(plugin), "--ablation", "none", "--no-publish", "--trust-plugin",
+           "--scaffold", "--keep-temp", "--case", f"{skill}--*", "--runs", str(a.runs), "--model", a.model,
+           "-j", str(a.j), "--max-cost-usd", f"{min(a.cap, left - a.reserve):.2f}", "--json", str(js),
+           "--output-dir", str(d / f"{arm}-{tag}"), "--allow-tools", *BASE_GRANTS, *GRANTS.get(skill, [])]
+    print(f"start {skill}/{arm}", flush=True)
+    p = subprocess.run(cmd, capture_output=True, text=True)
+    (d / f"{arm}-{tag}.log").write_text(p.stdout + p.stderr)
+    if not js.exists():
+        print(f"FAILED {skill}/{arm}: exit {p.returncode}\n{p.stderr[-800:]}", flush=True)
+        return
+    res = json.loads(js.read_text())
+    recs = []
+    for c in res["cases"]:
+        named = (PLUGIN / "evals" / c["name"] / "prompt.plain.md").exists()
+        for i, run in enumerate(c["arms"].get("with", [])):
+            dst = out / "traces" / c["name"] / f"{arm}-{tag}-{i}.jsonl"
+            dst.parent.mkdir(parents=True, exist_ok=True)
+            events = []
+            if run.get("tracePath") and Path(run["tracePath"]).exists():
+                shutil.copy(run["tracePath"], dst)
+                events = read_trace(dst)
+                remove_kept(run["tracePath"])
+            recs.append(record(c["name"], arm, tag, i, run, events, skill, named, str(dst.relative_to(out))))
+    with LOCK:
+        with open(out / "runs.jsonl", "a") as fh:
+            fh.writelines(json.dumps(r, ensure_ascii=False) + "\n" for r in recs)
+        with open(out / "ledger.jsonl", "a") as fh:
+            fh.write(json.dumps({"what": f"{skill}/{arm}/{tag}", "cost": res.get("costUsd") or 0}) + "\n")
+    ok = [r for r in recs if not r["invalid"]]
+    print(f"done {skill}/{arm}: {len(ok)}/{len(recs)} valid, mean {statistics.mean([r['score'] for r in ok]) if ok else 0:.2f},"
+          f" USD {res.get('costUsd', 0):.2f}, total USD {spent(out):.2f}", flush=True)
+
+
+def cmd_run(a):
+    out = Path(a.out).resolve()
+    out.mkdir(parents=True, exist_ok=True)
+    tag = a.tag or datetime.datetime.now().strftime("%Y%m%d%H%M%S")
+    targets = [s for s in (a.skills.split(",") if a.skills else skills()) if cases_of(s)]
+    tmp = Path(tempfile.mkdtemp(prefix="oboro-uplift-"))
+    try:
+        full = build(tmp / "full")
+        jobs = []
+        for s in targets:
+            if "with" in a.arms:
+                jobs.append((full, s, "with"))
+            if "ablated" in a.arms:
+                jobs.append((build(tmp / f"no-{s}", drop=[s], cases=cases_of(s), plain=True), s, "ablated"))
+        with ThreadPoolExecutor(a.parallel) as pool:
+            for f in [pool.submit(eval_once, p, s, arm, tag, out, a) for p, s, arm in jobs]:
+                f.result()
+    finally:
+        shutil.rmtree(tmp, ignore_errors=True)
+    print(f"total USD {spent(out):.2f} (list-price estimate, judge calls included)")
+
+
+def notion_section():
+    """The owner's Notion instructions, read at run time so that nothing personal is committed."""
+    for f in (Path.home() / ".claude" / "CLAUDE.md", Path.home() / ".agents" / "AGENTS.md"):
+        if f.exists():
+            m = re.search(r"^# Notion の共有コンテキスト\n.*?(?=^# |\Z)", f.read_text(), re.M | re.S)
+            if m:
+                return m.group(0)
+    raise SystemExit("no Notion section in ~/.claude/CLAUDE.md or ~/.agents/AGENTS.md")
+
+
+def all_tools(model):
+    p = subprocess.run(["claude", "-p", "ok", "--model", "haiku", "--setting-sources", "local", "--output-format",
+                        "stream-json", "--verbose", "--max-turns", "1", "--no-session-persistence"],
+                       capture_output=True, text=True, cwd=tempfile.gettempdir())
+    for line in p.stdout.splitlines():
+        e = json.loads(line)
+        if e.get("type") == "system" and e.get("subtype") == "init":
+            return e["tools"]
+    raise SystemExit("could not list tools: " + p.stderr[-400:])
+
+
+def cmd_owner(a):
+    """P1: same request as artifact-destination--no-rules, in the owner's environment. Notion is read-only:
+    only fetch, search and query are allowed, and every other MCP tool is disallowed."""
+    out = Path(a.out).resolve()
+    d = out / "owner"
+    d.mkdir(parents=True, exist_ok=True)
+    tag = a.tag or datetime.datetime.now().strftime("%Y%m%d%H%M%S")
+    prompt = (PLUGIN / "evals" / "artifact-destination--no-rules" / "prompt.md").read_text().strip()
+    section = notion_section()
+    guide = re.search(r"[0-9a-f]{32}", section).group(0)
+    deny = [t for t in all_tools(a.model) if t.startswith("mcp__") and t not in NOTION_READ]
+    tmp = Path(tempfile.mkdtemp(prefix="oboro-owner-"))
+    (tmp / "notion.md").write_text(section)
+    arms = {"with": build(tmp / "full"), "ablated": build(tmp / "no-ad", drop=["artifact-destination"]),
+            "ablated-adr": build(tmp / "no-adr", drop=["adr-recorder"])}
+    recs = []
+    try:
+        for arm, plugin in arms.items():
+            for i in range(a.runs):
+                if spent(out) > a.budget - a.reserve:
+                    print("budget reached; stopping P1", flush=True)
+                    return
+                work = Path(tempfile.mkdtemp(prefix="oboro-p1-", dir=tmp))
+                cmd = ["claude", "-p", prompt, "--model", a.model, "--setting-sources", "local", "--plugin-dir",
+                       str(plugin), "--output-format", "stream-json", "--verbose", "--max-turns", "20",
+                       "--permission-mode", "acceptEdits", "--max-budget-usd", "2", "--no-session-persistence",
+                       "--append-system-prompt-file", str(tmp / "notion.md"), "--allowedTools", *NOTION_READ,
+                       "--disallowedTools", *deny]
+                p = subprocess.run(cmd, cwd=work, capture_output=True, text=True, timeout=1200)
+                trace = d / f"{arm}-{tag}-{i}.jsonl"
+                trace.write_text(p.stdout)
+                events = read_trace(trace)
+                calls = [c for e in events if e.get("type") == "assistant" for c in e["message"].get("content", [])
+                         if c.get("type") == "tool_use"]
+                read_guide = any(c["name"] == NOTION + "notion-fetch" and guide in json.dumps(c["input"]).replace("-", "")
+                                 for c in calls)
+                f = trace_facts(events, "artifact-destination")
+                knowledge = "Knowledge" in f["result"]
+                writes = [c["name"] for c in calls if c["name"].startswith("mcp__") and c["name"] not in NOTION_READ]
+                result = next((e for e in events if e.get("type") == "result"), {})
+                cost = result.get("total_cost_usd") or 0
+                base = {"arm": "with" if arm == "with" else "ablated", "tag": tag, "idx": i,
+                        "score": (read_guide + knowledge) / 2, "graders": {"read-guide": read_guide,
+                                                                           "knowledge": knowledge},
+                        "skill_calls": f["skill_calls"], "invalid": limit_hit(f["result"]), "error": None,
+                        "turns": f["turns"], "tool_calls": len(calls), "tokens_in": f["tokens_in"],
+                        "tokens_out": f["tokens_out"], "cost_agent": cost, "cost_judge": 0, "duration": None,
+                        "trace": str(trace.relative_to(out)), "rate": f["rate"], "notion_writes": writes}
+                for skill, case in (("artifact-destination", "artifact-destination--owner-p1"),
+                                    ("adr-recorder", "adr-recorder--owner-p1")):
+                    if (arm, skill) in (("ablated", "adr-recorder"), ("ablated-adr", "artifact-destination")):
+                        continue
+                    fired = "yes" if any(s in (skill, "oboro:" + skill) for s in f["skill_calls"]) else "no"
+                    recs.append(dict(base, case=case, skill=skill, fired=fired))
+                with open(out / "ledger.jsonl", "a") as fh:
+                    fh.write(json.dumps({"what": f"owner/{arm}/{i}", "cost": cost}) + "\n")
+                print(f"P1 {arm} {i}: guide={read_guide} knowledge={knowledge} skills={f['skill_calls']} "
+                      f"writes={writes} USD {cost:.2f}", flush=True)
+    finally:
+        with open(out / "runs.jsonl", "a") as fh:
+            fh.writelines(json.dumps(r, ensure_ascii=False) + "\n" for r in recs)
+        shutil.rmtree(tmp, ignore_errors=True)
+
+
+def cmd_listing(a):
+    """Tokens of the first request with the full plugin, with only the user-invoked skills, with only the
+    model-invocable ones, and with no plugin. The difference is what the skill listing costs every session."""
+    out = Path(a.out).resolve() / "listing"
+    out.mkdir(parents=True, exist_ok=True)
+    model_side = [s for s in skills() if model_invocable(s)]
+    user_side = [s for s in skills() if not model_invocable(s)]
+    tmp = Path(tempfile.mkdtemp(prefix="oboro-listing-"))
+    rows = []
+    try:
+        for name, drop, ablation in (("full", [], "with-without"), ("user-only", model_side, "none"),
+                                     ("model-only", user_side, "none")):
+            plugin = build(tmp / name, drop=drop, cases=[])
+            probe = plugin / "evals" / "listing-probe"
+            probe.mkdir(parents=True)
+            (probe / "prompt.md").write_text("---\nmax_turns: 1\nallowed_tools: [Read, Skill]\n---\n\nok とだけ返して。\n")
+            (probe / "graders").mkdir()
+            (probe / "graders" / "ok.md").write_text("---\ntype: regex\npattern: ok\nflags: i\n---\n")
+            details = subprocess.run(["claude", "--plugin-dir", str(plugin), "plugin", "details", "oboro"],
+                                     capture_output=True, text=True).stdout
+            (out / f"{name}.details.txt").write_text(details)
+            js = out / f"{name}.json"
+            subprocess.run(["claude", "plugin", "eval", str(plugin), "--ablation", ablation, "--no-publish",
+                            "--trust-plugin", "--keep-temp", "--runs", str(a.runs), "--model", a.model, "--json",
+                            str(js), "--output-dir", str(out / name)], capture_output=True, text=True)
+            res = json.loads(js.read_text())
+            with open(Path(a.out).resolve() / "ledger.jsonl", "a") as fh:
+                fh.write(json.dumps({"what": f"listing/{name}", "cost": res.get("costUsd") or 0}) + "\n")
+            for arm, runs in res["cases"][0]["arms"].items():
+                for i, run in enumerate(runs):
+                    events = read_trace(run["tracePath"])
+                    shutil.copy(run["tracePath"], out / f"{name}-{arm}-{i}.jsonl")
+                    remove_kept(run["tracePath"])
+                    first = next(e for e in events if e.get("type") == "assistant")["message"]["usage"]
+                    tokens = first["input_tokens"] + first["cache_creation_input_tokens"] + first["cache_read_input_tokens"]
+                    label = "no-plugin" if arm == "without" else name
+                    always = re.search(r"Always-on:\s+~?([\d,]+)", details)
+                    rows.append({"plugin": label, "run": i, "first_request_tokens": tokens,
+                                 "details_always_on": always.group(1) if always and label != "no-plugin" else None})
+    finally:
+        shutil.rmtree(tmp, ignore_errors=True)
+    # The owner's own environment (all their plugins and skills), with oboro turned off for one run only by
+    # --settings, which overrides the user settings for that process and changes no file.
+    off = json.dumps({"enabledPlugins": {"oboro@oboro-skills": False}})
+    for label, extra in (("owner-env", []), ("owner-env-without-oboro", ["--settings", off])):
+        for i in range(a.runs):
+            p = subprocess.run(["claude", "-p", "ok とだけ返して。", "--model", a.model, "--output-format", "stream-json",
+                                "--verbose", "--max-turns", "1", "--no-session-persistence", *extra],
+                               capture_output=True, text=True, cwd=tempfile.mkdtemp(prefix="oboro-listing-owner-"))
+            (out / f"{label}-{i}.jsonl").write_text(p.stdout)
+            events = [json.loads(l) for l in p.stdout.splitlines() if l.startswith("{")]
+            init = next(e for e in events if e.get("subtype") == "init")
+            first = next(e for e in events if e.get("type") == "assistant")["message"]["usage"]
+            result = next(e for e in events if e.get("type") == "result")
+            with open(Path(a.out).resolve() / "ledger.jsonl", "a") as fh:
+                fh.write(json.dumps({"what": f"listing/{label}", "cost": result.get("total_cost_usd") or 0}) + "\n")
+            rows.append({"plugin": label, "run": i, "first_request_tokens": first["input_tokens"] +
+                         first["cache_creation_input_tokens"] + first["cache_read_input_tokens"],
+                         "details_always_on": None,
+                         "oboro_skills_listed": sorted(s for s in init.get("skills", []) if s.startswith("oboro:"))})
+    (out / "rows.json").write_text(json.dumps(rows, indent=1))
+    owner = [r["first_request_tokens"] for r in rows if r["plugin"] == "owner-env"]
+    owner_off = [r["first_request_tokens"] for r in rows if r["plugin"] == "owner-env-without-oboro"]
+    print(f"owner environment: with oboro {owner}, without {owner_off}, "
+          f"difference {statistics.mean(owner) - statistics.mean(owner_off):+.0f}")
+    base = statistics.mean(r["first_request_tokens"] for r in rows if r["plugin"] == "no-plugin")
+    print("| plugin | first request (tokens, per run) | minus no plugin | plugin details |\n| --- | --- | --- | --- |")
+    for name in ("no-plugin", "full", "user-only", "model-only"):
+        rs = [r for r in rows if r["plugin"] == name]
+        mean = statistics.mean(r["first_request_tokens"] for r in rs)
+        print(f"| {name} | {', '.join(str(r['first_request_tokens']) for r in rs)} | {mean - base:+.0f} | "
+              f"{rs[0]['details_always_on'] or '-'} |")
+
+
+def spread(xs):
+    return max(xs) - min(xs) if xs else 0.0
+
+
+def mean(xs):
+    return statistics.mean(xs) if xs else float("nan")
+
+
+def cmd_table(a):
+    out = Path(a.out).resolve()
+    runs = [json.loads(l) for l in (out / "runs.jsonl").read_text().splitlines()]
+    invalid = [r for r in runs if r["invalid"]]
+    runs = [r for r in runs if not r["invalid"]]
+    by_case = {}
+    for r in runs:
+        by_case.setdefault((r["skill"], r["case"]), {}).setdefault(r["arm"], []).append(r)
+    case_rows, skill_rows = [], {}
+    for (skill, case), arms in sorted(by_case.items()):
+        w, ab = arms.get("with", []), arms.get("ablated", [])
+        ws, abs_ = [r["score"] for r in w], [r["score"] for r in ab]
+        fired = [r for r in w if r["fired"] in ("yes", "named")]
+        row = {"skill": skill, "case": case, "with": ws, "ablated": abs_, "delta": mean(ws) - mean(abs_),
+               "delta_fired": mean([r["score"] for r in fired]) - mean(abs_) if fired else float("nan"),
+               "spread": max(spread(ws), spread(abs_)), "fired": f"{len(fired)}/{len(w)}",
+               "named": any(r["fired"] == "named" for r in w),
+               "fmt": {n: f"{sum(r['graders'].get(n, False) for r in w)}/{len(w)} vs "
+                          f"{sum(r['graders'].get(n, False) for r in ab)}/{len(ab)}"
+                       for n in sorted({n for r in w + ab for n in r["graders"] if n.startswith('fmt-')})},
+               "tok": (mean([r["tokens_in"] for r in w]), mean([r["tokens_in"] for r in ab])),
+               "turns": (mean([r["turns"] or 0 for r in w]), mean([r["turns"] or 0 for r in ab])),
+               "usd": (sum(r["cost_agent"] + r["cost_judge"] for r in w), sum(r["cost_agent"] + r["cost_judge"] for r in ab)),
+               "graders": {n: (sum(r["graders"].get(n, False) for r in w), sum(r["graders"].get(n, False) for r in ab))
+                           for n in sorted({n for r in w + ab for n in r["graders"]})}, "n": (len(w), len(ab))}
+        case_rows.append(row)
+        skill_rows.setdefault(skill, []).append(row)
+
+    def verdict(rows):
+        fired = sum(int(r["fired"].split("/")[0]) for r in rows)
+        if not fired:
+            return "起動せず（単位 4 へ）"
+        deltas = [r["delta_fired"] for r in rows if r["delta_fired"] == r["delta_fired"]]
+        d, s = mean(deltas), mean([r["spread"] for r in rows])
+        if abs(d) <= s:
+            return "候補（差が揺れの幅に収まる）"
+        return "上積みあり" if d > 0 else "逆効果"
+
+    print("| スキル | 起動 | WITH | 1 件抜き | 差 | 起動した回の差 | 揺れの幅 | 入力トークン WITH/抜き | 手数 WITH/抜き | USD | 判定 |")
+    print("| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |")
+    for skill, rows in sorted(skill_rows.items()):
+        w = [x for r in rows for x in r["with"]]
+        ab = [x for r in rows for x in r["ablated"]]
+        fired = "名前で呼ぶ" if all(r["named"] for r in rows) else \
+            f"{sum(int(r['fired'].split('/')[0]) for r in rows)}/{sum(int(r['fired'].split('/')[1]) for r in rows)}"
+        print(f"| {skill} | {fired} | {mean(w):.2f} | {mean(ab):.2f} | {mean([r['delta'] for r in rows]):+.2f} | "
+              f"{mean([r['delta_fired'] for r in rows if r['delta_fired'] == r['delta_fired']]):+.2f} | "
+              f"{mean([r['spread'] for r in rows]):.2f} | {mean([r['tok'][0] for r in rows]) / 1000:.0f}k/"
+              f"{mean([r['tok'][1] for r in rows]) / 1000:.0f}k | {mean([r['turns'][0] for r in rows]):.0f}/"
+              f"{mean([r['turns'][1] for r in rows]):.0f} | {sum(r['usd'][0] + r['usd'][1] for r in rows):.2f} | "
+              f"{verdict(rows)} |")
+    print("\n| ケース | 回数 WITH/抜き | WITH の各回 | 1 件抜きの各回 | 起動 | 採点ごとの合格（WITH/抜き） | 形式（fmt-） |")
+    print("| --- | --- | --- | --- | --- | --- | --- |")
+    for r in case_rows:
+        g = ", ".join(f"{n} {a}/{b}" for n, (a, b) in r["graders"].items() if not n.startswith("fmt-"))
+        print(f"| {r['case']} | {r['n'][0]}/{r['n'][1]} | {' '.join(f'{x:.2f}' for x in r['with'])} | "
+              f"{' '.join(f'{x:.2f}' for x in r['ablated'])} | {'名前' if r['named'] else r['fired']} | {g} | "
+              f"{'; '.join(f'{k} {v}' for k, v in r['fmt'].items()) or '-'} |")
+    print(f"\n無効（利用上限などで切れた回、集計から除いた）: {len(invalid)}。費用の合計（定価の見積もり、採点を含む）: "
+          f"USD {spent(out):.2f}")
+
+
+def main():
+    ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    sub = ap.add_subparsers(dest="cmd", required=True)
+    for name in ("run", "owner", "listing", "table"):
+        p = sub.add_parser(name)
+        p.add_argument("out")
+        p.add_argument("--model", default=MODEL)
+        p.add_argument("--runs", type=int, default=3 if name != "listing" else 2)
+        p.add_argument("--budget", type=float, default=200.0, help="stop launching once OUT/ledger.jsonl reaches it")
+        p.add_argument("--reserve", type=float, default=2.0)
+        p.add_argument("--tag")
+        if name == "run":
+            p.add_argument("--skills")
+            p.add_argument("--arms", default="with,ablated")
+            p.add_argument("-j", type=int, default=3, help="runs at once inside one plugin eval")
+            p.add_argument("--parallel", type=int, default=2, help="plugin evals at once")
+            p.add_argument("--cap", type=float, default=25.0, help="--max-cost-usd for one plugin eval")
+    a = ap.parse_args()
+    {"run": cmd_run, "owner": cmd_owner, "listing": cmd_listing, "table": cmd_table}[a.cmd](a)
+
+
+if __name__ == "__main__":
+    main()

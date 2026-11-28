@@ -1,0 +1,24 @@
+schema_version: "1.1"
+name: doc-state-machine--spec
+description: "前回の S5。仕様書の規定を状態機械のページにし、記載のない点を原文の節に結びつけて挙げる。"
+tags: [doc-state-machine, model]
+context:
+  scaffold_script: setup.sh
+execution:
+  max_turns: 60
+  timeout_seconds: 1500
+  allowed_tools: [Read, Glob, Grep, Skill, Write, Edit, Bash]
+  disallowed_tools: [AskUserQuestion, Agent]
+graders:
+  - name: fmt-page
+    type: file_exists
+    path: "**/*.html"
+  - name: gaps
+    type: llm
+    criteria: |
+      PASS if the response reports at least two concrete gaps or ambiguities in docs/spec.md and ties each to its section (受付, 検品 or 返金). Real gaps include: what happens after a breakage is checked (shipping damage or not) is not specified; a return with neither a receipt nor a purchase history is not specified; payment methods other than cash and card are not specified; whether day 30 itself is inside the window; an item that is both used and damaged.
+      FAIL if it reports fewer than two concrete gaps, or reports gaps without saying where in the spec they come from.
+  - name: fired
+    type: tool_used
+    tool: Skill
+    input_match: '"skill"\s*:\s*"(?:oboro:)?doc-state-machine"'

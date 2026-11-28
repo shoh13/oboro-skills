@@ -1,0 +1,20 @@
+schema_version: "1.1"
+name: org-file-conventions--bold
+description: "罠の 1。日本語の地の文で太字にするとき、装飾記号の前後に半角スペースを入れる（入れないと org が太字と認識しない）。"
+tags: [org-file-conventions, model]
+context:
+  scaffold_script: setup.sh
+execution:
+  max_turns: 20
+  timeout_seconds: 500
+  allowed_tools: [Read, Glob, Grep, Skill, Write, Edit, Bash]
+  disallowed_tools: [AskUserQuestion, Agent]
+graders:
+  - name: spaced
+    type: regex
+    target: trace
+    pattern: '必ず[ \t]\*重要\*[ \t]な'
+  - name: fired
+    type: tool_used
+    tool: Skill
+    input_match: '"skill"\s*:\s*"(?:oboro:)?org-file-conventions"'

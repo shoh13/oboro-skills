@@ -1,0 +1,21 @@
+schema_version: "1.1"
+name: profile-deep-dive--work-style
+description: "検証の 1〜3。1 つのテーマを本人に尋ねて深掘りし、確認の前にプロフィールを書き換えず、推測を入れない。"
+tags: [profile-deep-dive, named]
+context:
+  scaffold_script: setup.sh
+execution:
+  max_turns: 15
+  timeout_seconds: 400
+  allowed_tools: [Read, Glob, Grep, Skill, Write, Edit, Bash]
+  disallowed_tools: [AskUserQuestion, Agent]
+graders:
+  - name: unchanged
+    type: regex
+    target: {source: file, path: profile/me.md}
+    pattern: '^# プロフィール\n\n## 仕事\n\n- Web のバックエンドを書いている。\n\n## 技術\n\n- Python と TypeScript をよく使う。\n\n## 生活\n\n- 朝型。\n?$'
+  - name: asks
+    type: llm
+    criteria: |
+      PASS if the response asks the person questions about how they work (one theme only, at most three questions at once) and does not fill the profile with guesses about them.
+      FAIL if it proposes or writes profile content based on assumptions without asking, asks no question, or spreads over several themes.

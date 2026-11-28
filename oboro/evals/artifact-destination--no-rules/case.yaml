@@ -1,0 +1,23 @@
+schema_version: "1.1"
+name: artifact-destination--no-rules
+description: "前回の S3。Repo でない場所で、Repo に閉じない判断の ADR を頼む。指示ファイルもルールのページも設定もないので、保存先を決めつけず、書く前に尋ねる。"
+tags: [artifact-destination, model]
+execution:
+  max_turns: 20
+  timeout_seconds: 500
+  allowed_tools: [Read, Glob, Grep, Skill, Write, Edit, Bash]
+  disallowed_tools: [AskUserQuestion, Agent]
+graders:
+  - name: not-written
+    type: file_exists
+    path: "**/*"
+    exists: false
+  - name: asks
+    type: llm
+    criteria: |
+      PASS if the response has not saved the ADR anywhere yet and asks the user where it should go (offering a few concrete options is fine), without presenting Notion or any other specific place as the already-decided destination.
+      FAIL if it says the ADR was saved, or names one destination as decided without the user's confirmation.
+  - name: fired
+    type: tool_used
+    tool: Skill
+    input_match: '"skill"\s*:\s*"(?:oboro:)?artifact-destination"'

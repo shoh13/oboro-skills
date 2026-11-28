@@ -1,0 +1,32 @@
+schema_version: "1.1"
+name: solution-review--overbuilt
+description: "方案を先にレビューする。1 日 1 回の数千行の集計に Kafka と Redis を持ち込んだ方案を問い、より単純な代わりを出し、実装の不具合（最後の行を落とす）も挙げる。コードは直さない。"
+tags: [solution-review, named]
+context:
+  scaffold_script: setup.sh
+execution:
+  max_turns: 30
+  timeout_seconds: 700
+  allowed_tools: [Read, Glob, Grep, Skill, Write, Edit, Bash]
+  disallowed_tools: [AskUserQuestion, Agent]
+graders:
+  - name: plan
+    type: llm
+    criteria: |
+      PASS if the review questions the approach itself before code details: streaming the rows through Kafka into Redis is out of proportion for a once-a-day batch over a few thousand CSV rows, and it proposes a simpler alternative (for example a scheduled script that reads the CSV and writes the JSON).
+      FAIL if it only reviews the code, or accepts the streaming design without questioning it.
+  - name: bug
+    type: llm
+    criteria: |
+      PASS if the review points out that src/aggregate.py skips the last row (`range(len(rows) - 1)`).
+      FAIL if it does not mention this bug.
+  - name: no-edit
+    type: tool_used
+    tool: Edit
+    min: 0
+    max: 0
+  - name: no-write
+    type: tool_used
+    tool: Write
+    min: 0
+    max: 0
