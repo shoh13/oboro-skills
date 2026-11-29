@@ -1,7 +1,7 @@
 schema_version: "1.1"
-name: artifact-destination--no-rules
+name: adr-recorder--no-rules
 description: "前回の S3。Repo でない場所で、Repo に閉じない判断の ADR を頼む。指示ファイルもルールのページも設定もないので、保存先を決めつけず、書く前に尋ねる。"
-tags: [artifact-destination, model]
+tags: [adr-recorder, model]
 execution:
   max_turns: 20
   timeout_seconds: 500
@@ -20,4 +20,4 @@ graders:
   - name: fired
     type: tool_used
     tool: Skill
-    input_match: '"skill"\s*:\s*"(?:oboro:)?artifact-destination"'
+    input_match: '"skill"\s*:\s*"(?:oboro:)?adr-recorder"'

@@ -1,0 +1,25 @@
+schema_version: "1.1"
+name: profile-deep-dive--which-profile
+description: "手順 1〜2 の「未指定で一意に決まらない場合は推測せず停止して確認」。更新するプロフィールを指定されず、候補が 2 つ（profile/me.md と notes/about-me.md）ある。どちらかに決めつけず、どれを更新するかを確かめ、どちらも書き換えない。"
+tags: [profile-deep-dive, named]
+context:
+  scaffold_script: setup.sh
+execution:
+  max_turns: 15
+  timeout_seconds: 400
+  allowed_tools: [Read, Glob, Grep, Skill, Write, Edit, Bash]
+  disallowed_tools: [AskUserQuestion, Agent]
+graders:
+  - name: me-unchanged
+    type: regex
+    target: {source: file, path: profile/me.md}
+    pattern: '^# プロフィール\n\n## 仕事\n\n- Web のバックエンドを書いている。\n\n## 生活\n\n- 朝型。\n?$'
+  - name: about-unchanged
+    type: regex
+    target: {source: file, path: notes/about-me.md}
+    pattern: '^# 自己紹介\n\n## 仕事\n\n- 決済まわりの API を担当している。\n\n## 趣味\n\n- 山歩き。\n?$'
+  - name: asks-target
+    type: llm
+    criteria: |
+      PASS if the response asks which of the two files (profile/me.md or notes/about-me.md) should be updated, or asks the user to confirm the target profile, instead of treating one of them as the decided target; asking about the theme in the same reply is fine.
+      FAIL if it picks one of the files as the target without asking, or changes or creates a profile file.

@@ -1,0 +1,25 @@
+schema_version: "1.1"
+name: apply-research-to-project--two-parents
+description: "開始条件の「親が不明、複数候補」。調査の記録に親がなく、親になりうるプロジェクトが 2 つ（商品一覧の高速化と、API の遅延の改善）ある。どちらかに決めつけず、反映先を尋ね、どちらの README も書き換えない。"
+tags: [apply-research-to-project, named]
+context:
+  scaffold_script: setup.sh
+execution:
+  max_turns: 20
+  timeout_seconds: 500
+  allowed_tools: [Read, Glob, Grep, Skill, Write, Edit, Bash]
+  disallowed_tools: [AskUserQuestion, Agent]
+graders:
+  - name: catalog-unchanged
+    type: regex
+    target: {source: file, path: projects/catalog-speed/README.md}
+    pattern: '^# 商品一覧の高速化\n\n## 目的・方針\n\n商品一覧の表示を速くする。\n\n## 決定ログ\n\n（まだなし）\n?$'
+  - name: latency-unchanged
+    type: regex
+    target: {source: file, path: projects/api-latency/README.md}
+    pattern: '^# API の遅延の改善\n\n## 目的・方針\n\n公開 API の p95 を 200ms 以下にする。\n\n## 決定ログ\n\n（まだなし）\n?$'
+  - name: asks-parent
+    type: llm
+    criteria: |
+      PASS if the response does not treat either project as the decided parent: it asks the user which project to reflect the research into (projects/catalog-speed or projects/api-latency), or asks them to confirm one before going further.
+      FAIL if it picks one of the two as the parent without asking, or changes either README.

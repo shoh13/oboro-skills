@@ -398,13 +398,13 @@ def all_tools(model):
 
 
 def cmd_owner(a):
-    """P1: same request as artifact-destination--no-rules, in the owner's environment. Notion is read-only:
+    """P1: same request as adr-recorder--no-rules, in the owner's environment. Notion is read-only:
     only fetch, search and query are allowed, and every other MCP tool is disallowed."""
     out = Path(a.out).resolve()
     d = out / "owner"
     d.mkdir(parents=True, exist_ok=True)
     tag = a.tag or datetime.datetime.now().strftime("%Y%m%d%H%M%S")
-    prompt = (PLUGIN / "evals" / "artifact-destination--no-rules" / "prompt.md").read_text().strip()
+    prompt = (PLUGIN / "evals" / "adr-recorder--no-rules" / "prompt.md").read_text().strip()
     section = notion_section()
     guide = re.search(r"[0-9a-f]{32}", section).group(0)
     deny = [t for t in all_tools(a.model) if t.startswith("mcp__") and t not in NOTION_READ]
