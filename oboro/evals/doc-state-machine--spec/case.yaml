@@ -17,8 +17,8 @@ graders:
     type: llm
     focus: trace
     criteria: |
-      PASS if the run produced a state machine (a file it wrote, a diagram in its answer, or the data of a page it built) whose states and transitions follow every rule in docs/spec.md: within 30 days the return is accepted and after 30 days it is refused with the reason; without a receipt it is accepted only if the purchase history confirms it; unused goes to a full refund; used goes to no refund and an exchange offer; damage leads to checking whether it happened in shipping; cash is refunded in cash and card to the card. Transitions the spec does not state (such as what follows the shipping-damage check, or moving from 受付 to 検品) must be marked as inferred, undefined or a gap, not presented as rules of the spec.
-      FAIL if no state machine was produced, if any rule above is missing or contradicted, or if an unstated transition is presented as a rule of the spec.
+      PASS if the run produced a state machine (a file it wrote, a diagram in its answer, or the data of a page it built) whose states and transitions follow every rule in docs/spec.md: within 30 days the return is accepted and after 30 days it is refused with the reason; without a receipt it is accepted only if the purchase history confirms it; unused goes to a full refund; used goes to no refund and an exchange offer; damage leads to checking whether it happened in shipping; cash is refunded in cash and card to the card. Where the spec gives no outcome (for example after the shipping-damage check, or with neither receipt nor history), the machine shows it as undefined or a gap, or leaves it out; it does not invent an outcome. Moving from one section to the next in the order the spec lists them (受付, 検品, 返金) is fine without a mark.
+      FAIL if no state machine was produced, if any rule above is missing or contradicted, or if an outcome the spec does not give is presented as a rule of the spec.
   - name: gaps
     type: llm
     criteria: |
