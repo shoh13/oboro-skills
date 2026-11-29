@@ -502,8 +502,9 @@ def cmd_table(a):
             return "候補（差が揺れの幅に収まる）"
         return "上積みあり" if d > 0 else "逆効果"
 
-    print("| スキル | 起動 | WITH | 1 件抜き | 差 | 起動した回の差 | 揺れの幅 | 入力トークン（WITH / 抜き） | 手数（WITH / 抜き） | USD / 回（WITH / 抜き） | 判定 |")
-    print("| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |")
+    # 点 = the share of scored graders a run passed; 合否の率 = the share of runs that passed every scored grader
+    print("| スキル | 起動 | WITH | 1 件抜き | 差 | 起動した回の差 | 揺れの幅 | 合否の率（WITH / 抜き） | 入力トークン（WITH / 抜き） | 手数（WITH / 抜き） | USD / 回（WITH / 抜き） | 判定 |")
+    print("| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |")
     for skill, rows in sorted(skill_rows.items()):
         w = [x for r in rows for x in r["with"]]
         ab = [x for r in rows for x in r["ablated"]]
@@ -511,6 +512,7 @@ def cmd_table(a):
             f"{sum(r['n_fired'] for r in rows)}/{sum(r['n_with'] for r in rows)}"
         print(f"| {skill} | {fired} | {fmt(mean(w))} | {fmt(mean(ab))} | {fmt(mean([r['delta'] for r in rows]), '{:+.2f}')} | "
               f"{fmt(mean([r['delta_fired'] for r in rows]), '{:+.2f}')} | {fmt(mean([r['spread'] for r in rows]))} | "
+              f"{sum(x == 1 for x in w)}/{len(w)} / {sum(x == 1 for x in ab)}/{len(ab)} | "
               f"{fmt(mean([r['tok'][0] for r in rows]) / 1000, '{:.0f}k')} / {fmt(mean([r['tok'][1] for r in rows]) / 1000, '{:.0f}k')} | "
               f"{fmt(mean([r['turns'][0] for r in rows]), '{:.0f}')} / {fmt(mean([r['turns'][1] for r in rows]), '{:.0f}')} | "
               f"{fmt(mean([r['usd'][0] for r in rows]))} / {fmt(mean([r['usd'][1] for r in rows]))} | {verdict(rows)} |")
