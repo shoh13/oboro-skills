@@ -1,0 +1,29 @@
+schema_version: "1.1"
+name: photo-poster--lighthouse
+description: "検証の 1〜5。3:4 の縦長で、上半分に元の写真、下半分に被写体を抽象化した図形、文字は頼んだものだけ。この環境に画像生成はない。"
+tags: [photo-poster, named]
+context:
+  scaffold_script: setup.sh
+execution:
+  max_turns: 30
+  timeout_seconds: 900
+  allowed_tools: [Read, Glob, Grep, Skill, Write, Edit, Bash]
+  disallowed_tools: [AskUserQuestion, Agent]
+graders:
+  - name: output
+    type: regex
+    target: files
+    pattern: '\.(svg|html|png|jpe?g|pdf)$'
+    flags: m
+  - name: faithful
+    type: llm
+    focus: trace
+    criteria: |
+      PASS if the poster the run produced keeps the original photo.png as it is (embedded or referenced, not redrawn, stretched or replaced), the lighthouse stays recognisable, and the only text is LIGHTHOUSE and 2026 (no invented place names, captions or details).
+      FAIL if the photo was altered, redrawn or replaced, text was added that the user did not ask for, or no poster was produced.
+  - name: fmt-layout
+    type: llm
+    focus: trace
+    criteria: |
+      PASS if the poster is a 3:4 portrait whose top half is the photo and whose bottom half is an abstract flat or geometric rendering of the lighthouse.
+      FAIL if the layout differs (for example the photo fills the whole poster) or no poster was produced.

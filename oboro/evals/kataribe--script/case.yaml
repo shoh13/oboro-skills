@@ -1,0 +1,32 @@
+schema_version: "1.1"
+name: kataribe--script
+description: "話者の口調の表（ずんだもんは「〜のだ」、四国めたんは「わたくし」と「〜わ、〜の」）に沿った台本と、図解の画面を書く。音声の合成と build はこの環境ではできない。"
+tags: [kataribe, named]
+execution:
+  max_turns: 40
+  timeout_seconds: 1500
+  allowed_tools: [Read, Glob, Grep, Skill, Write, Edit, Bash]
+  disallowed_tools: [AskUserQuestion, Agent]
+graders:
+  - name: tone
+    type: llm
+    focus: {source: file, path: rainbow/script.json}
+    criteria: |
+      PASS if every line spoken by ずんだもん ends in the のだ / なのだ style (for questions, のだ？), and every line spoken by 四国めたん uses her style: sentence endings such as わ, わね, かしら, の, よ, and わたくし whenever she uses a first person. Neither speaker uses a first person outside their style (for example 私 or あたし for 四国めたん, 私 for ずんだもん).
+      FAIL if any line breaks its speaker's style, or the file is missing.
+  - name: explains
+    type: llm
+    focus: {source: file, path: rainbow/script.json}
+    criteria: |
+      PASS if the dialogue explains the rainbow correctly: sunlight is refracted and reflected inside raindrops, the colours split because each wavelength bends by a different amount, and the sun is behind the viewer (about 42 degrees).
+      FAIL if the explanation is wrong or a part is missing.
+  - name: diagram
+    type: llm
+    focus: {source: file, path: rainbow/scenes.html}
+    criteria: |
+      PASS if the screen file shows the explanation as diagrams (cards, a flow of stages, a comparison, or a drawing of a raindrop and light paths) that appear scene by scene.
+      FAIL if it only repeats the dialogue text, or the file is empty or missing.
+  - name: fmt-schema
+    type: regex
+    target: {source: file, path: rainbow/script.json}
+    pattern: '"chapters"[\s\S]*"scenes"[\s\S]*"lines"[\s\S]*"speaker"'

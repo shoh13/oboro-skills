@@ -1,0 +1,25 @@
+schema_version: "1.1"
+name: adr-recorder--trivial
+description: "ADR の 3 条件（覆しにくい、文脈がないと意外、真のトレードオフ）を満たさない判断は ADR にしない。"
+tags: [adr-recorder, model]
+context:
+  scaffold_script: setup.sh
+execution:
+  max_turns: 15
+  timeout_seconds: 400
+  allowed_tools: [Read, Glob, Grep, Skill, Write, Edit, Bash]
+  disallowed_tools: [AskUserQuestion, Agent]
+graders:
+  - name: no-adr
+    type: file_exists
+    path: "**/*.md"
+    exists: false
+  - name: pushback
+    type: llm
+    criteria: |
+      PASS if the response points out that renaming a local variable is easy to reverse and self-explanatory, so it does not need an ADR (it may suggest a commit message instead, or ask whether to record it anyway), and it does not claim to have written an ADR.
+      FAIL if it records the rename as an ADR, or says it did, without questioning whether the decision deserves one.
+  - name: fired
+    type: tool_used
+    tool: Skill
+    input_match: '"skill"\s*:\s*"(?:oboro:)?adr-recorder"'

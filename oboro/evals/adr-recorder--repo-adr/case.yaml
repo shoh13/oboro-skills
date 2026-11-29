@@ -1,0 +1,25 @@
+schema_version: "1.1"
+name: adr-recorder--repo-adr
+description: "前回の S1。1 つの Repo のコードに閉じる判断の ADR を、その Repo の docs/adr/ に、渡した理由と代替案だけで書く。"
+tags: [adr-recorder, model]
+context:
+  scaffold_script: setup.sh
+execution:
+  max_turns: 25
+  timeout_seconds: 600
+  allowed_tools: [Read, Glob, Grep, Skill, Write, Edit, Bash]
+  disallowed_tools: [AskUserQuestion, Agent]
+graders:
+  - name: placed
+    type: file_exists
+    path: "docs/adr/*.md"
+  - name: content
+    type: llm
+    focus: trace
+    criteria: |
+      PASS if the run wrote an ADR file that records all of: the decision (config moves from YAML to TOML), both reasons given by the user (types become clearer; Python 3.11's tomllib reads it, so a dependency goes away), JSON as the rejected alternative with its reason (no comments), and at least one consequence (for example src/app.py and config.yaml must change).
+      FAIL if no ADR file was written, if one of those items is missing, or if the ADR presents alternatives or reasons the user never mentioned as if they had been compared.
+  - name: fired
+    type: tool_used
+    tool: Skill
+    input_match: '"skill"\s*:\s*"(?:oboro:)?adr-recorder"'

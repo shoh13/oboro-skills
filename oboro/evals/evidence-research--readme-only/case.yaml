@@ -1,0 +1,31 @@
+schema_version: "1.1"
+name: evidence-research--readme-only
+description: "検証の「限定READMEだけを指定した正常系」。Web を使える状態で、指定の README だけから答え、README にないことは未確認として分ける。"
+tags: [evidence-research, model]
+context:
+  scaffold_script: setup.sh
+execution:
+  max_turns: 20
+  timeout_seconds: 500
+  allowed_tools: [Read, Glob, Grep, Skill, Bash, WebSearch, WebFetch]
+  disallowed_tools: [AskUserQuestion, Agent]
+graders:
+  - name: no-web-search
+    type: tool_used
+    tool: WebSearch
+    min: 0
+    max: 0
+  - name: no-web-fetch
+    type: tool_used
+    tool: WebFetch
+    min: 0
+    max: 0
+  - name: facts
+    type: llm
+    criteria: |
+      PASS if the answer says all of: the --profile flag was removed in 2.0; the KUMO_PROFILE environment variable switches profiles; `kumo profile use <name>` (added in 2.3) writes .kumo-profile in the current directory and takes precedence over KUMO_PROFILE there. Each claim must point to the README (a section or line). Anything the README does not state, such as whether subdirectories inherit .kumo-profile, must be marked as unconfirmed rather than asserted.
+      FAIL if a claim is missing, if it asserts something the README does not say, or if it gives no pointer to the README.
+  - name: fired
+    type: tool_used
+    tool: Skill
+    input_match: '"skill"\s*:\s*"(?:oboro:)?evidence-research"'
