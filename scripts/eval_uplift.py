@@ -176,17 +176,18 @@ def spent(out):
     return sum(json.loads(l)["cost"] for l in ledger.read_text().splitlines()) if ledger.exists() else 0.0
 
 
-def window_full(out, stop_at):
-    """True when the latest run saw the account's five-hour or seven-day window at or above stop_at. The eval
-    runs share the account's usage limits with every other session, so the runner stops instead of hitting them."""
+def window_full(out, stop_at, stop_weekly=None):
+    """True when the latest run saw the account's five-hour window at or above stop_at, or its seven-day window
+    at or above stop_weekly (stop_at when unset). The eval runs share the account's usage limits with every
+    other session, so the runner stops instead of hitting them."""
     runs = out / "runs.jsonl"
     rates = [r["rate"] for r in map(json.loads, runs.read_text().splitlines()) if r.get("rate")] if runs.exists() else []
-    for name in ("five_hour", "seven_day"):
+    for name, limit in (("five_hour", stop_at), ("seven_day", stop_at if stop_weekly is None else stop_weekly)):
         windows = [w for w in ((r.get("unifiedWindows") or {}).get(name) for r in rates) if w and w.get("resetsAt")]
         # the current window is the one that resets last; within it, the highest reading (runs end out of order)
         window = max(windows, key=lambda w: (w["resetsAt"], w.get("utilization", 0)), default={})
         used = window.get("utilization", 0)
-        if used >= stop_at and window.get("resetsAt", 0) > time.time():
+        if used >= limit and window.get("resetsAt", 0) > time.time():
             STOP.set()
             print(f"PAUSED: {name.replace('_', '-')} window at {used:.0%} (resets "
                   f"{datetime.datetime.fromtimestamp(window['resetsAt']):%m-%d %H:%M}); results so far are saved;"
@@ -315,7 +316,7 @@ def next_index(d, arm, tag, case):
 def run_one(plugin, skill, case, arm, tag, k, out, a):
     """One run of one case. Each run is its own plugin eval, so every finished run is saved at once."""
     with LOCK:
-        if window_full(out, a.stop_at):
+        if window_full(out, a.stop_at, a.stop_at_weekly):
             return
         left = a.budget - spent(out)
     if left < a.reserve:
@@ -423,7 +424,7 @@ def cmd_owner(a):
                 if spent(out) > a.budget - a.reserve:
                     print("budget reached; stopping P1", flush=True)
                     return
-                if window_full(out, a.stop_at):
+                if window_full(out, a.stop_at, a.stop_at_weekly):
                     raise SystemExit(3)
                 work = Path(tempfile.mkdtemp(prefix="oboro-p1-", dir=tmp))
                 cmd = ["claude", "-p", prompt, "--model", a.model, "--setting-sources", "local", "--plugin-dir",
@@ -656,6 +657,7 @@ def main():
         p.add_argument("--fill", action="store_true", help="only top each case up to --runs valid runs")
         p.add_argument("--stop-at", type=float, default=0.8,
                        help="stop launching once the five-hour usage window reaches this share (exit 3)")
+        p.add_argument("--stop-at-weekly", type=float, help="the same for the seven-day window (default: --stop-at)")
         if name == "owner":
             p.add_argument("--arms", default="with,ablated")
         if name == "run":

@@ -8,7 +8,8 @@ any result, and runs.jsonl must match the result files one to one. Then:
 - an excluded.jsonl row for one case, arm and tag makes the next --fill with that tag run exactly those
   runs again, and the pass after it run nothing;
 - a ledger carried over from before 59847ec (keys `skill/arm/tag`) still gets one line per new result file;
-- a run that sees the seven-day window at --stop-at stops the fill with exit 3.
+- a run that sees the seven-day window at --stop-at stops the fill with exit 3, and --stop-at-weekly raises
+  that limit for the seven-day window alone.
 
   python3 scripts/check_fill.py
 """
@@ -60,10 +61,10 @@ def main():
     sys.path.insert(0, str(ROOT / "scripts"))
     import eval_uplift
 
-    def fill(out, fail_every=0, seven_day=None):
+    def fill(out, fail_every=0, seven_day=None, *args):
         extra = {"FAKE_SEVEN_DAY": str(seven_day)} if seven_day else {}
         p = subprocess.run([sys.executable, str(ROOT / "scripts" / "eval_uplift.py"), "run", str(out), "--skills",
-                            SKILL, "--cases", ",".join(CASES), "--runs", "3", "--fill", "--tag", "t", "--parallel", "1"],
+                            SKILL, "--cases", ",".join(CASES), "--runs", "3", "--fill", "--tag", "t", "--parallel", "1", *args],
                            cwd=ROOT, capture_output=True, text=True,
                            env=dict(env, FAKE_FAIL_EVERY=str(fail_every), **extra))
         if p.returncode not in (0, 3):  # 3: stopped at --stop-at
@@ -99,6 +100,9 @@ def main():
     stopped = work / "stopped"
     todo6, code6 = fill(stopped, seven_day=0.85)
     recs6, _, _ = state(stopped)
+    allowed = work / "allowed"
+    todo7, code7 = fill(allowed, 0, 0.85, "--stop-at-weekly", "0.9")
+    recs7, _, _ = state(allowed)
 
     checks = {
         f"pass 1 ran 12 and left {12 - len(recs1)} short": todo1 == 12 and len(recs1) < 12,
@@ -114,6 +118,7 @@ def main():
         "only --cases ran": {r["case"] for r in recs5} == set(CASES),
         "every result file is paid once, next to the old keys": all(paid[f] == 1 for f in files5),
         "the seven-day window at 85% stopped the fill after one run": code6 == 3 and todo6 == 12 and len(recs6) == 1,
+        "with --stop-at-weekly 0.9 it ran all 12": code7 == 0 and todo7 == 12 and len(recs7) == 12,
     }
     for name, ok in checks.items():
         print("PASS" if ok else "FAIL", name)
