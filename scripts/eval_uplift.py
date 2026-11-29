@@ -434,9 +434,10 @@ def cmd_owner(a):
                        "--permission-mode", "acceptEdits", "--max-budget-usd", "2", "--no-session-persistence",
                        "--append-system-prompt-file", str(tmp / "notion.md"), "--allowedTools", *NOTION_READ,
                        "--disallowedTools", *deny]
-                p = subprocess.run(cmd, cwd=work, capture_output=True, text=True, timeout=1200)
+                p = subprocess.run(cmd, cwd=work, capture_output=True, text=True, timeout=1200, stdin=subprocess.DEVNULL)
                 trace = d / f"{arm}-{tag}-{i}.jsonl"
                 trace.write_text(p.stdout)
+                trace.with_suffix(".err").write_text(p.stderr)
                 events = read_trace(trace)
                 calls = [c for e in events if e.get("type") == "assistant" for c in e["message"].get("content", [])
                          if c.get("type") == "tool_use"]
@@ -450,7 +451,9 @@ def cmd_owner(a):
                 rec = {"case": case, "skill": "adr-recorder", "arm": arm, "tag": tag, "idx": i,
                        "score": (read_guide + knowledge) / 2, "graders": {"read-guide": read_guide, "knowledge": knowledge},
                        "fired": "yes" if f["fired_tool"] else "no", "skill_calls": f["skill_calls"],
-                       "invalid": limit_hit(f["result"]), "error": None, "turns": f["turns"], "tool_calls": len(calls),
+                       # a run that never produced a result measured the harness, not the skill
+                       "invalid": limit_hit(f["result"]) or not result, "error": p.stderr[-400:] or None,
+                       "turns": f["turns"], "tool_calls": len(calls),
                        "tokens_in": f["tokens_in"], "tokens_out": f["tokens_out"], "cost_agent": cost, "cost_judge": 0,
                        "duration": None, "trace": str(trace.relative_to(out)), "rate": f["rate"], "notion_writes": writes}
                 with open(out / "runs.jsonl", "a") as fh:
@@ -458,7 +461,7 @@ def cmd_owner(a):
                 with open(out / "ledger.jsonl", "a") as fh:
                     fh.write(json.dumps({"what": f"owner/{arm}/{i}", "cost": cost}) + "\n")
                 print(f"P1 {arm} {i}: guide={read_guide} knowledge={knowledge} skills={f['skill_calls']} "
-                      f"writes={writes} USD {cost:.2f}{' INVALID (usage limit)' if rec['invalid'] else ''}", flush=True)
+                      f"writes={writes} USD {cost:.2f}{' INVALID' if rec['invalid'] else ''}", flush=True)
     finally:
         shutil.rmtree(tmp, ignore_errors=True)
 
