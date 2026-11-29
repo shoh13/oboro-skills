@@ -19,12 +19,12 @@
 - **「イ形容詞＋です」の規則は k16shikano さんのものです。** 11-19 には足された規則と書きましたが、gist の `c7189cd` で入っています。持ち主の追加ではありません。
 - **ccmarketplace の版は古いです。** ccmarketplace は 2026-07-16 に取り込んだ版（`736fdb0`、HEAD は `85bdfa9`）で、「イ形容詞＋です」の規則がありません。gist の方はその後も更新され、整形の節を別の gist `67625f2a7d96e3bbdfae8d571a936063` に分けています。
 
-## resolving-merge-conflicts（2026-11-25 に追加）
+## resolving-merge-conflicts（2026-11-25 に追加、2026-11-29 に外した）
 
 - **出どころ。** mattpocock/skills の `skills/engineering/resolving-merge-conflicts`（MIT）を、Notion v2 で日本語の共通の型に書き直したものです。v2 の出典欄は「mattpocock/skills engineering/resolving-merge-conflicts（MIT）」です。
-- **本家ではもうありません。** `daa01d8`（2026-09-24、「Remove resolving-merge-conflicts」）で消えました。最後にあった版は `153fc1b` です。本家から入れる手段がないので、持ち主の版をここに置きます。
+- **本家ではもうありません。** `daa01d8`（2026-09-24、「Remove resolving-merge-conflicts」）で消えました。最後にあった版は `153fc1b` です。本家から入れる手段がないので、持ち主の版をここに置いていました（2026-11-29 に外しました。下の「2026-11-29 に外したもの」）。
 - **取り込み元。** `~/.agents/skill-inventory-20261118/backup/01-from-mattpocock.tar.gz`。v2 の `from-mattpocock` パック（2026-11-19）と差分 0 です。
-- **ライセンス。** 本家の `LICENSE`（`153fc1b` の時点）を `oboro/skills/resolving-merge-conflicts/LICENSE` に同梱しています。
+- **ライセンス。** 本家の `LICENSE`（`153fc1b` の時点）を `oboro/skills/resolving-merge-conflicts/LICENSE` に同梱していました。
 
 ## 2026-11-25 に戻した自作 6 件
 
@@ -55,9 +55,9 @@ Notion v2 の `original` パック（version `7a0adaf9b6aa`）から取り込み
 - **kataribe。** 本文と補助ファイルは、ページに添付された `src.zip` の中身をそのまま使いました。zip の中の SKILL.md は崩れていません。`__MACOSX/` と `.DS_Store` は除いています。
 - **kataribe-slides。** 崩れていない元がないので、ページの本文に `tools/repair-notion-body.py` の規則を当てて戻しました。この規則を kataribe（正解の zip がある）に当てると、崩れた 20 行のうち 16 行が正解と一致しました。戻せない 4 行は、どれも行頭の `*` が消えたものです。kataribe-slides には、その種類の崩れはありませんでした。
 
-doc-state-machine の本文にも、同じ崩れ（`--follow` が `-follow` など）が残っています（未修正）。
+doc-state-machine の本文にも、同じ崩れ（`--follow` が `-follow` など）が残っていました（下の取り込みの節で戻しました。doc-state-machine は 2026-11-29 に外しました）。
 
-## doc-state-machine の取り込み（2026-11-20 01:06）
+## doc-state-machine の取り込み（2026-11-20 01:06、2026-11-29 に外した）
 
 Notion v2 の `original` パック（version `7a0adaf9b6aa`）から取り込みました。正本は v2 で、ほかに崩れていない元はありません。
 
@@ -84,6 +84,15 @@ Notion の描画で残った記法と、Notion の `[DB]スキル v2` を前提�
 - **summarize-slack-conversation を Notion のスキルに移しました。** Notion のページに貼った Slack の会話を同じページに整理して書き込むスキルで、Notion でしか使わないためです。`references/構造化の規則.md`（もとの discussion-synthesis）と `agents/openai.yaml` も一緒に移しました。
 - **apply-research-to-project は残しました。** 親プロジェクトを更新するかどうかで役割が分かれるためです。imozuru は知らない分野を調べるスキルで、原文を `~/research/<話題>/` に集め、map.md と、止めたあとの詳細レポート（`digest.html`）と抜き書きのページを作ります。成果物はその調査フォルダの中にとどまり、親プロジェクトのページには書きません。apply-research-to-project は、終わった調査の記録（imozuru のレポートも含む）から、持続する結論、判断理由、完了条件、対象外、次の行動だけを取り出し、項目ごとに確認を取ってから親プロジェクトの目的・決定ログ・完了条件などに書き込みます。調べる段階と、結果をプロジェクトに反映する段階の違いで、重なりません。
 - **Codex の一覧。** ユーザーが名前で呼ぶ 9 件に `agents/openai.yaml`（`allow_implicit_invocation: false`）を足しました。
+
+## 2026-11-29 に外したもの（持ち主の判断）
+
+上積みの評価（`oboro-skills-eval-2026-11-29.md` の 4 節「統廃合の候補」）で、スキルを外しても同じ結果になった 4 件を外しました。どれも 1 ケースを各腕 3 回ずつ測った結果です。
+
+- **resolving-merge-conflicts を外しました。** 外しても、競合を解き、両方の意図とテストを残し、テストを通して commit しました（3/3。差 +0.06、揺れの幅 0.17）。`user-invocable: false` なので名前で呼べず、使った証拠もありません。同梱していた本家の `LICENSE` も一緒に外しました。
+- **solution-review を外しました。** 名前なしで「レビューして」と頼んでも、過大な方案を問い、より単純な案を示し、不具合を見つけ、コードを直しませんでした（3/3、差 0）。違いは、スキルだけが 11 節の書式で返すことでした。
+- **gas-typescript を外しました。** 外しても、script ID を保ち、clasp の配布対象を成果物に絞り、公開関数をトップレベルに残し、Node でテストしました（3/3、差 0）。スキルだけが作る層の分け方は採点しておらず、費用は 1.9 倍（USD 0.60 対 0.32）で、使った証拠もありません。
+- **doc-state-machine を外しました。** 外しても、原文の規定どおりの状態機械を作り（Mermaid）、記載のない点を 2 つ以上、節に結びつけて挙げました（machine 3/3、gaps 3/3、差 0）。スキルだけが作るのは、枝と原文の節を相互に移動できる単一の HTML で、費用は 2.6 倍（USD 0.62 対 0.24）でした。持ち主は、その対話できる HTML は要らないと判断しました。`tests/`、`scripts/`、`examples/` も一緒に外しました。
 
 ## setup-oboro と端末ごとの設定（2026-11-28）
 
