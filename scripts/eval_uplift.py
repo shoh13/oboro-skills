@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Measure what each oboro skill adds: the full plugin against the plugin with only that skill removed.
 
-`claude plugin eval` compares a plugin with no plugin at all, which removes all 17 skills at once. This
+`claude plugin eval` compares a plugin with no plugin at all, which removes every skill at once. This
 script runs the cases of one skill (`oboro/evals/<skill>--*`) twice with `--ablation none`:
 
   with     the full plugin
@@ -41,7 +41,6 @@ GRANTS = {  # operator grants on top of BASE_GRANTS; a case cannot grant gated t
     "evidence-research": ["WebSearch", "WebFetch"],  # so that ignoring the "only this source" scope is possible
     "kataribe": PYPI,
     "kataribe-slides": PYPI,
-    "gas-typescript": ["WebFetch(domain:registry.npmjs.org)"],
     "guided-setup": ["WebFetch(domain:cli.github.com)", "WebFetch(domain:docs.github.com)"],
     "audit-security-exposure": ["WebFetch(domain:www.ipa.go.jp)"],
 }
