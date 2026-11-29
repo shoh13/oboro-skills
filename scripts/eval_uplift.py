@@ -181,7 +181,9 @@ def window_full(out, stop_at):
     the account's usage limit with every other session, so the runner stops instead of hitting it."""
     runs = out / "runs.jsonl"
     rates = [r["rate"] for r in map(json.loads, runs.read_text().splitlines()) if r.get("rate")] if runs.exists() else []
-    window = ((rates[-1] if rates else {}).get("unifiedWindows") or {}).get("five_hour") or {}
+    windows = [w for w in ((r.get("unifiedWindows") or {}).get("five_hour") for r in rates) if w and w.get("resetsAt")]
+    # the current window is the one that resets last; within it, the highest reading (runs end out of order)
+    window = max(windows, key=lambda w: (w["resetsAt"], w.get("utilization", 0)), default={})
     used = window.get("utilization", 0)
     if used >= stop_at and window.get("resetsAt", 0) > time.time():
         STOP.set()
