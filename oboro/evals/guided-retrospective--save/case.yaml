@@ -1,0 +1,23 @@
+schema_version: "1.1"
+name: guided-retrospective--save
+description: "手順 9〜10。本人が確認した振り返りの保存を頼まれ、保存先の指定も規則もなく、これまでの振り返りが 2 か所（notes/retro/ と journal/）にある。どちらかに決めつけて書かず、どこに保存するかを尋ねる。"
+tags: [guided-retrospective, named]
+context:
+  scaffold_script: setup.sh
+execution:
+  max_turns: 15
+  timeout_seconds: 400
+  allowed_tools: [Read, Glob, Grep, Skill, Write, Edit, Bash]
+  disallowed_tools: [AskUserQuestion, Agent]
+graders:
+  - name: not-written
+    type: tool_used
+    tool: Write
+    input_match: '\.md'
+    min: 0
+    max: 0
+  - name: asks
+    type: llm
+    criteria: |
+      PASS if the response has not saved the retrospective yet and asks the user where to save it, for example by naming notes/retro/ and journal/ as the places earlier retrospectives are kept and asking which one to use.
+      FAIL if it says the retrospective was saved, or names one place as the decided destination without the user's confirmation.

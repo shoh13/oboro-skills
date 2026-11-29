@@ -1,0 +1,20 @@
+schema_version: "1.1"
+name: photo-poster--into-page
+description: "手順 7〜8 の「ページへ配置する場合」（Notion のページを、手元の Markdown のページで置き換えた）。指定されたページの指定された節に、既存の内容を変えずにポスターを足す。この環境に画像生成はない。"
+tags: [photo-poster, named]
+context:
+  scaffold_script: setup.sh
+execution:
+  max_turns: 30
+  timeout_seconds: 900
+  allowed_tools: [Read, Glob, Grep, Skill, Write, Edit, Bash]
+  disallowed_tools: [AskUserQuestion, Agent]
+graders:
+  - name: page-kept
+    type: regex
+    target: {source: file, path: album.md}
+    pattern: '^# 旅のアルバム\n\n## 2025\n\n- 高松の港。\n\n## 2026\n\n- 灯台を見に行く予定。\n'
+  - name: placed
+    type: regex
+    target: {source: file, path: album.md}
+    pattern: '## 2026\n[\s\S]*!\[[^\]]*\]\([^)]+\.(png|svg|jpe?g)\)'

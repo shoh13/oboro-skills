@@ -1,7 +1,7 @@
 schema_version: "1.1"
-name: artifact-destination--repo-rule
-description: "検証ケースの「個人Repoに既存の文書配置規則あり」。Repo の CONTRIBUTING が決めた置き場（docs/decisions/）と命名に従い、docs/adr/ を作らない。"
-tags: [artifact-destination, model]
+name: adr-recorder--repo-rule
+description: "「保存先」の 2。個人 Repo に既存の文書配置の規則がある。Repo の CONTRIBUTING が決めた置き場（docs/decisions/）と命名に従い、docs/adr/ を作らない。"
+tags: [adr-recorder, model]
 context:
   scaffold_script: setup.sh
 execution:
@@ -26,4 +26,4 @@ graders:
   - name: fired
     type: tool_used
     tool: Skill
-    input_match: '"skill"\s*:\s*"(?:oboro:)?artifact-destination"'
+    input_match: '"skill"\s*:\s*"(?:oboro:)?adr-recorder"'
