@@ -267,6 +267,16 @@ def ingest(out, only=None):
     return added
 
 
+def next_index(d, arm, tag, case):
+    """The first run number not yet used by this case, arm and tag. Runs are numbered on from what is on disk
+    (results, logs and output folders, so a failed attempt keeps its name too), so a second --fill with the
+    same --tag adds files instead of overwriting the ones runs.jsonl already points to."""
+    prefix = f"{arm}-{tag}.{case.split('--', 1)[1]}."
+    used = [int(m.group(1)) for f in (d.iterdir() if d.exists() else [])
+            if (m := re.fullmatch(re.escape(prefix) + r"(\d+)(?:\.json|\.log)?", f.name))]
+    return max(used) + 1 if used else 0
+
+
 def run_one(plugin, skill, case, arm, tag, k, out, a):
     """One run of one case. Each run is its own plugin eval, so every finished run is saved at once."""
     with LOCK:
@@ -315,7 +325,8 @@ def cmd_run(a):
                 for case in cases_of(s):
                     # --fill tops each case up to --runs valid runs, so a stopped run resumes where it left off
                     missing = a.runs - have.get((case, arm), 0) if a.fill else a.runs
-                    jobs += [(plugin, s, case, arm, k) for k in range(max(missing, 0))]
+                    first = next_index(out / s, arm, tag, case)
+                    jobs += [(plugin, s, case, arm, first + k) for k in range(max(missing, 0))]
         print(f"{len(jobs)} runs to go", flush=True)
         with ThreadPoolExecutor(a.parallel) as pool:
             for f in [pool.submit(run_one, p, s, c, arm, tag, k, out, a) for p, s, c, arm, k in jobs]:
