@@ -98,11 +98,17 @@ def read_trace(path):
 
 def trace_facts(events, skill):
     f = {"skill_calls": [], "tools": [], "slash": [], "result": "", "turns": None, "tokens_in": 0, "tokens_out": 0,
-         "rate": None}
+         "rate": None, "first_tokens": None}
     for e in events:
         if e.get("type") == "system" and e.get("subtype") == "init":
             f["slash"] = e.get("slash_commands", [])
         elif e.get("type") == "assistant":
+            usage = e["message"].get("usage") or {}
+            if f["first_tokens"] is None and usage:
+                # the first request: system prompt, skill listing and the user turn. A skill called by name is
+                # expanded into that turn, so its body shows up here and nowhere else in the trace
+                f["first_tokens"] = usage.get("input_tokens", 0) + usage.get("cache_creation_input_tokens", 0) + \
+                    usage.get("cache_read_input_tokens", 0)
             for c in e["message"].get("content", []):
                 if c.get("type") == "tool_use":
                     f["tools"].append(c["name"])
@@ -126,7 +132,7 @@ def limit_hit(text):
     return bool(re.search(r"hit your .{0,40}limit|usage limit|limit reached", text or "", re.I))
 
 
-def record(case, arm, tag, idx, run, events, skill, named, trace_rel):
+def record(case, arm, tag, idx, run, events, skill, named, trace_rel, src=None):
     graders = {g["name"]: bool(g["passed"]) for g in run.get("graders", [])}
     weights = {g["name"]: g.get("weight", 1) for g in run.get("graders", [])}
     scored = [n for n in graders if not n.startswith(("fired", "fmt-"))]
@@ -135,7 +141,9 @@ def record(case, arm, tag, idx, run, events, skill, named, trace_rel):
     else:
         score = 0.0
     f = trace_facts(events, skill)
-    fired = ("named" if f"oboro:{skill}" in f["slash"] else "no") if named and arm == "with" else (
+    # a named skill whose command is registered; whether its body was expanded is decided in the table, from
+    # the first request's size against the arm without the skill (see expanded())
+    fired = ("registered" if f"oboro:{skill}" in f["slash"] else "no") if named and arm == "with" else (
         "yes" if f["fired_tool"] else "no")
     invalid = limit_hit(f["result"]) or limit_hit(run.get("error")) or (
         run.get("error") is not None and not run.get("graders") and not run.get("costUsd"))
@@ -144,7 +152,7 @@ def record(case, arm, tag, idx, run, events, skill, named, trace_rel):
             "error": run.get("error"), "turns": run.get("turns") or f["turns"], "tool_calls": len(f["tools"]),
             "tokens_in": f["tokens_in"], "tokens_out": f["tokens_out"], "cost_agent": run.get("costUsd") or 0,
             "cost_judge": run.get("judgeCostUsd") or 0, "duration": run.get("durationSeconds"), "trace": trace_rel,
-            "rate": f["rate"]}
+            "rate": f["rate"], "src": src, "started": run.get("startedAt"), "first_tokens": f["first_tokens"]}
 
 
 def remove_kept(trace_path):
@@ -190,7 +198,19 @@ def load_runs(out):
     rows = [json.loads(l) for l in (out / "excluded.jsonl").read_text().splitlines()] if (out / "excluded.jsonl").exists() else []
     drop = {(x["case"], x["arm"], x["tag"]) for x in rows if "grader" not in x}
     bad = {(x["case"], x["grader"]) for x in rows if "grader" in x}
-    for r in runs:
+    sources = {}
+    for pos, r in enumerate(runs):
+        r["pos"] = pos
+        if "owner" not in r["case"]:
+            r.setdefault("src", None)
+            r["src"] = r["src"] or f"{r['skill']}/{r['arm']}-{r['tag']}.json"
+            if not r.get("started") and (out / r["src"]).exists():
+                res = sources.setdefault(r["src"], json.loads((out / r["src"]).read_text()))
+                case = next((c for c in res["cases"] if c["name"] == r["case"]), None)
+                if case and r["idx"] < len(case["arms"]["with"]):
+                    r["started"] = case["arms"]["with"][r["idx"]].get("startedAt")
+        if r.get("first_tokens") is None and r.get("trace") and (out / r["trace"]).exists():
+            r["first_tokens"] = trace_facts(read_trace(out / r["trace"]), r["skill"])["first_tokens"]
         if (r["case"], r["arm"], r["tag"]) in drop:
             r["invalid"] = True
         gone = [n for n in r["graders"] if (r["case"], n) in bad]
@@ -210,48 +230,68 @@ def valid_runs(out):
     return counts
 
 
-def eval_once(plugin, skill, arm, tag, out, a, runs):
+def ingest(out, only=None):
+    """Record every result JSON under OUT/<skill>/ that runs.jsonl does not have yet, with its trace and cost.
+    A parent that stops after a child finished loses nothing: the next run or table picks the file up."""
+    runs = [json.loads(l) for l in (out / "runs.jsonl").read_text().splitlines()] if (out / "runs.jsonl").exists() else []
+    have = {r.get("src") or f"{r['skill']}/{r['arm']}-{r['tag']}.json" for r in runs if "owner" not in r["case"]}
+    ledger = out / "ledger.jsonl"
+    paid = {json.loads(l)["what"] for l in ledger.read_text().splitlines()} if ledger.exists() else set()
+    added = []
+    for js in ([only] if only else sorted(out.glob("*/*.json"))):
+        rel = str(js.relative_to(out))
+        if js.parent.name in ("listing", "owner") or rel in have:
+            continue
+        skill = js.parent.name
+        arm, tag = js.stem.split(".")[0].split("-", 1)
+        res = json.loads(js.read_text())
+        recs = []
+        for c in res["cases"]:
+            named = (PLUGIN / "evals" / c["name"] / "prompt.plain.md").exists()
+            for i, run in enumerate(c["arms"].get("with", [])):
+                dst = out / "traces" / c["name"] / f"{js.stem}-{i}.jsonl"
+                dst.parent.mkdir(parents=True, exist_ok=True)
+                if not dst.exists() and run.get("tracePath") and Path(run["tracePath"]).exists():
+                    shutil.copy(run["tracePath"], dst)
+                    remove_kept(run["tracePath"])
+                events = read_trace(dst) if dst.exists() else []
+                recs.append(record(c["name"], arm, tag, i, run, events, skill, named, str(dst.relative_to(out)), rel))
+        with open(out / "runs.jsonl", "a") as fh:
+            fh.writelines(json.dumps(r, ensure_ascii=False) + "\n" for r in recs)
+        if rel not in paid and f"{skill}/{arm}/{tag}" not in paid:
+            with open(ledger, "a") as fh:
+                fh.write(json.dumps({"what": rel, "cost": res.get("costUsd") or 0}) + "\n")
+        added += recs
+    return added
+
+
+def run_one(plugin, skill, case, arm, tag, k, out, a):
+    """One run of one case. Each run is its own plugin eval, so every finished run is saved at once."""
     with LOCK:
         if window_full(out, a.stop_at):
             return
         left = a.budget - spent(out)
     if left < a.reserve:
-        print(f"skip {skill}/{arm}: USD {left:.2f} left of the budget", flush=True)
+        print(f"skip {case}/{arm}: USD {left:.2f} left of the budget", flush=True)
         return
     d = out / skill
     d.mkdir(parents=True, exist_ok=True)
-    js = d / f"{arm}-{tag}.json"
+    stem = f"{arm}-{tag}.{case.split('--', 1)[1]}.{k}"
+    js = d / f"{stem}.json"
     cmd = ["claude", "plugin", "eval", str(plugin), "--ablation", "none", "--no-publish", "--trust-plugin",
-           "--scaffold", "--keep-temp", "--case", f"{skill}--*", "--runs", str(runs), "--model", a.model,
-           "-j", str(a.j), "--max-cost-usd", f"{min(a.cap, left - a.reserve):.2f}", "--json", str(js),
-           "--output-dir", str(d / f"{arm}-{tag}"), "--allow-tools", *BASE_GRANTS, *GRANTS.get(skill, [])]
-    print(f"start {skill}/{arm}", flush=True)
+           "--scaffold", "--keep-temp", "--case", case, "--runs", "1", "--model", a.model,
+           "--max-cost-usd", f"{min(a.cap, left - a.reserve):.2f}", "--json", str(js),
+           "--output-dir", str(d / stem), "--allow-tools", *BASE_GRANTS, *GRANTS.get(skill, [])]
     p = subprocess.run(cmd, capture_output=True, text=True)
-    (d / f"{arm}-{tag}.log").write_text(p.stdout + p.stderr)
+    (d / f"{stem}.log").write_text(p.stdout + p.stderr)
     if not js.exists():
-        print(f"FAILED {skill}/{arm}: exit {p.returncode}\n{p.stderr[-800:]}", flush=True)
+        print(f"FAILED {case}/{arm}: exit {p.returncode}\n{p.stderr[-800:]}", flush=True)
         return
-    res = json.loads(js.read_text())
-    recs = []
-    for c in res["cases"]:
-        named = (PLUGIN / "evals" / c["name"] / "prompt.plain.md").exists()
-        for i, run in enumerate(c["arms"].get("with", [])):
-            dst = out / "traces" / c["name"] / f"{arm}-{tag}-{i}.jsonl"
-            dst.parent.mkdir(parents=True, exist_ok=True)
-            events = []
-            if run.get("tracePath") and Path(run["tracePath"]).exists():
-                shutil.copy(run["tracePath"], dst)
-                events = read_trace(dst)
-                remove_kept(run["tracePath"])
-            recs.append(record(c["name"], arm, tag, i, run, events, skill, named, str(dst.relative_to(out))))
     with LOCK:
-        with open(out / "runs.jsonl", "a") as fh:
-            fh.writelines(json.dumps(r, ensure_ascii=False) + "\n" for r in recs)
-        with open(out / "ledger.jsonl", "a") as fh:
-            fh.write(json.dumps({"what": f"{skill}/{arm}/{tag}", "cost": res.get("costUsd") or 0}) + "\n")
-    ok = [r for r in recs if not r["invalid"]]
-    print(f"done {skill}/{arm}: {len(ok)}/{len(recs)} valid, mean {statistics.mean([r['score'] for r in ok]) if ok else 0:.2f},"
-          f" USD {res.get('costUsd', 0):.2f}, total USD {spent(out):.2f}", flush=True)
+        recs = ingest(out, js)
+    for r in recs:
+        print(f"done {case}/{arm} #{k}: score {r['score']:.2f}{' INVALID' if r['invalid'] else ''},"
+              f" USD {r['cost_agent'] + r['cost_judge']:.2f}, total USD {spent(out):.2f}", flush=True)
 
 
 def cmd_run(a):
@@ -259,6 +299,7 @@ def cmd_run(a):
     out.mkdir(parents=True, exist_ok=True)
     tag = a.tag or datetime.datetime.now().strftime("%Y%m%d%H%M%S")
     targets = [s for s in (a.skills.split(",") if a.skills else skills()) if cases_of(s)]
+    ingest(out)
     have = valid_runs(out)
     tmp = Path(tempfile.mkdtemp(prefix="oboro-uplift-"))
     try:
@@ -266,15 +307,16 @@ def cmd_run(a):
         jobs = []
         for s in targets:
             for arm in ("with", "ablated"):
-                # --fill tops up each case to --runs valid runs, so a stopped run resumes where it left off
-                runs = max(a.runs - have.get((c, arm), 0) for c in cases_of(s)) if a.fill else a.runs
-                if arm not in a.arms or runs <= 0:
+                if arm not in a.arms:
                     continue
                 plugin = full if arm == "with" else build(tmp / f"no-{s}", drop=[s], cases=cases_of(s), plain=True)
-                jobs.append((plugin, s, arm, runs))
-        print(f"{len(jobs)} plugin evals to run", flush=True)
+                for case in cases_of(s):
+                    # --fill tops each case up to --runs valid runs, so a stopped run resumes where it left off
+                    missing = a.runs - have.get((case, arm), 0) if a.fill else a.runs
+                    jobs += [(plugin, s, case, arm, k) for k in range(max(missing, 0))]
+        print(f"{len(jobs)} runs to go", flush=True)
         with ThreadPoolExecutor(a.parallel) as pool:
-            for f in [pool.submit(eval_once, p, s, arm, tag, out, a, n) for p, s, arm, n in jobs]:
+            for f in [pool.submit(run_one, p, s, c, arm, tag, k, out, a) for p, s, c, arm, k in jobs]:
                 f.result()
     finally:
         shutil.rmtree(tmp, ignore_errors=True)
@@ -460,25 +502,48 @@ def fmt(x, form="{:.2f}"):
     return "—" if x != x else form.format(x)
 
 
+EXPANDED_MIN = 1000  # tokens; the smallest named skill body is about 2,200 (plugin details, on-invoke)
+
+
+def expanded(w, ab):
+    """Mark each WITH run of a named skill as expanded when its first request is at least EXPANDED_MIN tokens
+    larger than the median first request of the arm without the skill (same case, the request without the name).
+    A registered command that failed to expand adds nothing to that request."""
+    base = [r["first_tokens"] for r in ab if r.get("first_tokens")]
+    base = statistics.median(base) if base else None
+    for r in w:
+        if r["fired"] in ("registered", "named"):
+            r["extra"] = r["first_tokens"] - base if base is not None and r.get("first_tokens") else None
+            r["fired"] = "expanded" if r["extra"] is not None and r["extra"] >= EXPANDED_MIN else "not-expanded"
+
+
 def cmd_table(a):
     out = Path(a.out).resolve()
+    ingest(out)
     runs = load_runs(out)
     invalid = [r for r in runs if r["invalid"]]
-    runs = [r for r in runs if not r["invalid"]]
     by_case = {}
-    for r in runs:
+    for r in sorted((r for r in runs if not r["invalid"]), key=lambda r: (r.get("started") or "", r["pos"])):
         by_case.setdefault((r["skill"], r["case"]), {}).setdefault(r["arm"], []).append(r)
+    # only the first --runs valid runs of each case and arm count; later ones came from re-running a whole skill
+    extra = sum(max(len(v) - a.runs, 0) for arms in by_case.values() for v in arms.values())
+    for arms in by_case.values():
+        for arm in arms:
+            arms[arm] = arms[arm][:a.runs]
     case_rows, skill_rows = [], {}
     for (skill, case), arms in sorted(by_case.items()):
         w, ab = arms.get("with", []), arms.get("ablated", [])
+        expanded(w, ab)
         ws, abs_ = [r["score"] for r in w], [r["score"] for r in ab]
-        fired = [r for r in w if r["fired"] in ("yes", "named")]
+        fired = [r for r in w if r["fired"] in ("yes", "expanded")]
         both = bool(w and ab)
         row = {"skill": skill, "case": case, "with": ws, "ablated": abs_, "both": both,
                "delta": mean(ws) - mean(abs_) if both else float("nan"),
                "delta_fired": mean([r["score"] for r in fired]) - mean(abs_) if fired and ab else float("nan"),
                "spread": max(spread(ws), spread(abs_)) if both else float("nan"),
-               "n_fired": len(fired), "n_with": len(w), "named": any(r["fired"] == "named" for r in w),
+               "n_fired": len(fired), "n_with": len(w),
+               "named": any(r["fired"] in ("expanded", "not-expanded") for r in w),
+               "extra": [r.get("extra") for r in w if r["fired"] in ("expanded", "not-expanded")],
                "fmt": {n: f"{sum(r['graders'].get(n, False) for r in w)}/{len(w)} 対 "
                           f"{sum(r['graders'].get(n, False) for r in ab)}/{len(ab)}"
                        for n in sorted({n for r in w + ab for n in r["graders"] if n.startswith("fmt-")})},
@@ -508,8 +573,8 @@ def cmd_table(a):
     for skill, rows in sorted(skill_rows.items()):
         w = [x for r in rows for x in r["with"]]
         ab = [x for r in rows for x in r["ablated"]]
-        fired = "名前で呼ぶ" if all(r["named"] or not r["n_with"] for r in rows) and any(r["named"] for r in rows) else \
-            f"{sum(r['n_fired'] for r in rows)}/{sum(r['n_with'] for r in rows)}"
+        fired = f"{sum(r['n_fired'] for r in rows)}/{sum(r['n_with'] for r in rows)}" + \
+            ("（名前）" if any(r["named"] for r in rows) else "")
         print(f"| {skill} | {fired} | {fmt(mean(w))} | {fmt(mean(ab))} | {fmt(mean([r['delta'] for r in rows]), '{:+.2f}')} | "
               f"{fmt(mean([r['delta_fired'] for r in rows]), '{:+.2f}')} | {fmt(mean([r['spread'] for r in rows]))} | "
               f"{sum(x == 1 for x in w)}/{len(w)} / {sum(x == 1 for x in ab)}/{len(ab)} | "
@@ -520,12 +585,15 @@ def cmd_table(a):
     print("| --- | --- | --- | --- | --- | --- | --- |")
     for r in case_rows:
         g = ", ".join(f"{n} {a}/{b}" for n, (a, b) in r["graders"].items() if not n.startswith(("fmt-", "fired")))
-        fired = "名前" if r["named"] else f"{r['n_fired']}/{r['n_with']}"
+        fired = f"{r['n_fired']}/{r['n_with']}"
+        if r["named"]:
+            fired += "（名前、本文 " + " ".join("?" if x is None else f"+{x / 1000:.1f}k" for x in r["extra"]) + "）"
         with_runs = " ".join(f"{x:.2f}" for x in r["with"]) or "—"
         ablated_runs = " ".join(f"{x:.2f}" for x in r["ablated"]) or "—"
         forms = "; ".join(f"{k} {v}" for k, v in r["fmt"].items()) or "—"
         print(f"| {r['case']} | {r['n'][0]} / {r['n'][1]} | {with_runs} | {ablated_runs} | {fired} | {g} | {forms} |")
-    print(f"\n無効（利用上限で切れた回と excluded.jsonl の回。集計から除いた）: {len(invalid)}。費用の合計（定価の見積もり、採点を含む）: "
+    print(f"\n無効（利用上限で切れた回と excluded.jsonl の回。集計から除いた）: {len(invalid)}。"
+          f"各ケース・各腕の先頭 {a.runs} 回を超えて使わなかった有効な回: {extra}。費用の合計（定価の見積もり、採点を含む）: "
           f"USD {spent(out):.2f}")
 
 
@@ -546,8 +614,7 @@ def main():
         if name == "run":
             p.add_argument("--skills")
             p.add_argument("--arms", default="with,ablated")
-            p.add_argument("-j", type=int, default=3, help="runs at once inside one plugin eval")
-            p.add_argument("--parallel", type=int, default=2, help="plugin evals at once")
+            p.add_argument("--parallel", type=int, default=4, help="runs at once (each run is its own plugin eval)")
             p.add_argument("--cap", type=float, default=25.0, help="--max-cost-usd for one plugin eval")
     a = ap.parse_args()
     {"run": cmd_run, "owner": cmd_owner, "listing": cmd_listing, "table": cmd_table}[a.cmd](a)
