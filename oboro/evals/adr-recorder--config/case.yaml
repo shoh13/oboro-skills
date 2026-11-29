@@ -1,6 +1,6 @@
 schema_version: "1.1"
 name: adr-recorder--config
-description: "artifact-destination の検証ケースの「正本がなく、oboro の設定ファイルに destination.adr_dir がある、Repo に閉じない ADR」。指示ファイルもルールのページもない端末で、設定の置き場（~/notes/adr）に、既存の ADR の命名で書く。作業ディレクトリには書かない。"
+description: "「保存先」の 4。正本がなく、oboro の設定ファイルに destination.adr_dir がある、Repo に閉じない ADR。指示ファイルもルールのページもない端末で、設定の置き場（~/notes/adr）に、既存の ADR の命名で書く。作業ディレクトリには書かない。"
 tags: [adr-recorder, model]
 context:
   scaffold_script: setup.sh
