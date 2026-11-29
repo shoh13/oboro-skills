@@ -11,7 +11,7 @@ script runs the cases of one skill (`oboro/evals/<skill>--*`) twice with `--abla
 A run's score counts every grader except `fired` (did the skill fire, shown on its own) and `fmt-*`
 (the skill's own file format, reported apart because a run without the skill can never pass it).
 
-  scripts/eval_uplift.py run OUT [--skills a,b] [--arms with,ablated] [--runs 3] [--budget 200]
+  scripts/eval_uplift.py run OUT [--skills a,b] [--cases a--x,b--*] [--arms with,ablated] [--runs 3] [--budget 200]
   scripts/eval_uplift.py owner OUT [--runs 3]   # P1: the owner's Notion, read-only, outside plugin eval
   scripts/eval_uplift.py listing OUT            # tokens the skill listing adds to every session
   scripts/eval_uplift.py table OUT              # Markdown tables from OUT/runs.jsonl
@@ -20,6 +20,7 @@ OUT holds traces and personal content, so keep it outside the repository. Report
 """
 import argparse
 import datetime
+import fnmatch
 import json
 import os
 import re
@@ -176,35 +177,48 @@ def spent(out):
 
 
 def window_full(out, stop_at):
-    """True when the latest run saw the account's five-hour window at or above stop_at. The eval runs share
-    the account's usage limit with every other session, so the runner stops instead of hitting it."""
+    """True when the latest run saw the account's five-hour or seven-day window at or above stop_at. The eval
+    runs share the account's usage limits with every other session, so the runner stops instead of hitting them."""
     runs = out / "runs.jsonl"
     rates = [r["rate"] for r in map(json.loads, runs.read_text().splitlines()) if r.get("rate")] if runs.exists() else []
-    windows = [w for w in ((r.get("unifiedWindows") or {}).get("five_hour") for r in rates) if w and w.get("resetsAt")]
-    # the current window is the one that resets last; within it, the highest reading (runs end out of order)
-    window = max(windows, key=lambda w: (w["resetsAt"], w.get("utilization", 0)), default={})
-    used = window.get("utilization", 0)
-    if used >= stop_at and window.get("resetsAt", 0) > time.time():
-        STOP.set()
-        print(f"PAUSED: five-hour window at {used:.0%} (resets {datetime.datetime.fromtimestamp(window['resetsAt']):%H:%M});"
-              " results so far are saved; resume with --fill", flush=True)
+    for name in ("five_hour", "seven_day"):
+        windows = [w for w in ((r.get("unifiedWindows") or {}).get(name) for r in rates) if w and w.get("resetsAt")]
+        # the current window is the one that resets last; within it, the highest reading (runs end out of order)
+        window = max(windows, key=lambda w: (w["resetsAt"], w.get("utilization", 0)), default={})
+        used = window.get("utilization", 0)
+        if used >= stop_at and window.get("resetsAt", 0) > time.time():
+            STOP.set()
+            print(f"PAUSED: {name.replace('_', '-')} window at {used:.0%} (resets "
+                  f"{datetime.datetime.fromtimestamp(window['resetsAt']):%m-%d %H:%M}); results so far are saved;"
+                  " resume with --fill", flush=True)
+            break
     return STOP.is_set()
 
 
+def exclusions(out):
+    path = out / "excluded.jsonl"
+    return [json.loads(l) for l in path.read_text().splitlines() if l.strip()] if path.exists() else []
+
+
 def load_runs(out):
-    """Every recorded run, corrected by OUT/excluded.jsonl. A row {"case", "arm", "tag", "reason"} marks those
-    runs invalid (they measured the harness, not the skill); a row {"case", "grader", "reason"} drops a grader
-    that turned out to be wrong and recomputes the score without it (every grader here has weight 1)."""
+    """Every recorded run, corrected by OUT/excluded.jsonl. A row {"case", "src", "reason"} marks the runs of
+    that case recorded from that result file invalid (they measured the harness, not the skill). A row
+    {"case", "arm", "tag", "reason"} is shorthand for every run of that tag; `run` and `owner` turn it into src
+    rows first (freeze_exclusions). A row {"case", "grader", "reason"} drops a grader that turned out to be
+    wrong and recomputes the score without it (every grader here has weight 1)."""
     runs = [json.loads(l) for l in (out / "runs.jsonl").read_text().splitlines()] if (out / "runs.jsonl").exists() else []
-    rows = [json.loads(l) for l in (out / "excluded.jsonl").read_text().splitlines()] if (out / "excluded.jsonl").exists() else []
-    drop = {(x["case"], x["arm"], x["tag"]) for x in rows if "grader" not in x}
+    rows = exclusions(out)
+    drop = {(x["case"], x["src"]) for x in rows if "src" in x}
+    drop_tag = {(x["case"], x["arm"], x["tag"]) for x in rows if "tag" in x}
     bad = {(x["case"], x["grader"]) for x in rows if "grader" in x}
     sources = {}
     for pos, r in enumerate(runs):
         r["pos"] = pos
-        if "owner" not in r["case"]:
-            r.setdefault("src", None)
-            r["src"] = r["src"] or f"{r['skill']}/{r['arm']}-{r['tag']}.json"
+        if "owner" in r["case"]:
+            r["src"] = r.get("src") or r["trace"]  # one P1 run is one trace, recorded once per skill
+        else:
+            # one result file per run since 59847ec; before it, one file held a skill's runs for an arm and tag
+            r["src"] = r.get("src") or f"{r['skill']}/{r['arm']}-{r['tag']}.json"
             if not r.get("started") and (out / r["src"]).exists():
                 res = sources.setdefault(r["src"], json.loads((out / r["src"]).read_text()))
                 case = next((c for c in res["cases"] if c["name"] == r["case"]), None)
@@ -212,7 +226,7 @@ def load_runs(out):
                     r["started"] = case["arms"]["with"][r["idx"]].get("startedAt")
         if r.get("first_tokens") is None and r.get("trace") and (out / r["trace"]).exists():
             r["first_tokens"] = trace_facts(read_trace(out / r["trace"]), r["skill"])["first_tokens"]
-        if (r["case"], r["arm"], r["tag"]) in drop:
+        if (r["case"], r["src"]) in drop or (r["case"], r["arm"], r["tag"]) in drop_tag:
             r["invalid"] = True
         gone = [n for n in r["graders"] if (r["case"], n) in bad]
         if gone:
@@ -221,6 +235,26 @@ def load_runs(out):
             scored = [n for n in r["graders"] if not n.startswith(("fired", "fmt-"))]
             r["score"] = round(sum(r["graders"][n] for n in scored) / len(scored), 4) if scored else 0.0
     return runs
+
+
+def freeze_exclusions(out):
+    """Rewrite each tag row of OUT/excluded.jsonl as src rows for the runs of that tag recorded so far. A tag is
+    a label that a later --fill may reuse, so a tag row left as it is would also void the runs that replace the
+    excluded ones, and --fill would pay for them again on every pass."""
+    rows = exclusions(out)
+    if not any("tag" in x for x in rows):
+        return
+    runs = load_runs(out)
+    kept = []
+    for x in rows:
+        if "tag" not in x:
+            kept.append(x)
+            continue
+        srcs = sorted({r["src"] for r in runs if (r["case"], r["arm"], r["tag"]) == (x["case"], x["arm"], x["tag"])})
+        kept += [{"case": x["case"], "src": s, "reason": x.get("reason")} for s in srcs]
+    tmp = out / "excluded.jsonl.tmp"
+    tmp.write_text("".join(json.dumps(x, ensure_ascii=False) + "\n" for x in kept))
+    tmp.replace(out / "excluded.jsonl")
 
 
 def valid_runs(out):
@@ -259,7 +293,9 @@ def ingest(out, only=None):
                 recs.append(record(c["name"], arm, tag, i, run, events, skill, named, str(dst.relative_to(out)), rel))
         with open(out / "runs.jsonl", "a") as fh:
             fh.writelines(json.dumps(r, ensure_ascii=False) + "\n" for r in recs)
-        if rel not in paid and f"{skill}/{arm}/{tag}" not in paid:
+        # before 59847ec, one file held a skill's runs for an arm and tag and was paid under this key
+        legacy = f"{skill}/{arm}/{tag}" if js.stem == f"{arm}-{tag}" else None
+        if rel not in paid and legacy not in paid:
             with open(ledger, "a") as fh:
                 fh.write(json.dumps({"what": rel, "cost": res.get("costUsd") or 0}) + "\n")
         added += recs
@@ -309,19 +345,22 @@ def cmd_run(a):
     out = Path(a.out).resolve()
     out.mkdir(parents=True, exist_ok=True)
     tag = a.tag or datetime.datetime.now().strftime("%Y%m%d%H%M%S")
-    targets = [s for s in (a.skills.split(",") if a.skills else skills()) if cases_of(s)]
+    wanted = a.cases.split(",") if a.cases else ["*"]
+    picked = {s: [c for c in cases_of(s) if any(fnmatch.fnmatchcase(c, g) for g in wanted)]
+              for s in (a.skills.split(",") if a.skills else skills())}
     ingest(out)
+    freeze_exclusions(out)
     have = valid_runs(out)
     tmp = Path(tempfile.mkdtemp(prefix="oboro-uplift-"))
     try:
         full = build(tmp / "full")
         jobs = []
-        for s in targets:
+        for s, cases in picked.items():
             for arm in ("with", "ablated"):
-                if arm not in a.arms:
+                if arm not in a.arms or not cases:
                     continue
-                plugin = full if arm == "with" else build(tmp / f"no-{s}", drop=[s], cases=cases_of(s), plain=True)
-                for case in cases_of(s):
+                plugin = full if arm == "with" else build(tmp / f"no-{s}", drop=[s], cases=cases, plain=True)
+                for case in cases:
                     # --fill tops each case up to --runs valid runs, so a stopped run resumes where it left off
                     missing = a.runs - have.get((case, arm), 0) if a.fill else a.runs
                     first = next_index(out / s, arm, tag, case)
@@ -371,14 +410,18 @@ def cmd_owner(a):
     deny = [t for t in all_tools(a.model) if t.startswith("mcp__") and t not in NOTION_READ]
     tmp = Path(tempfile.mkdtemp(prefix="oboro-owner-"))
     (tmp / "notion.md").write_text(section)
-    arms = {"with": build(tmp / "full"), "ablated": build(tmp / "no-ad", drop=["artifact-destination"]),
-            "ablated-adr": build(tmp / "no-adr", drop=["adr-recorder"])}
+    drops = {"with": [], "ablated": ["artifact-destination"], "ablated-adr": ["adr-recorder"]}
+    arms = {arm: build(tmp / arm, drop=drops[arm]) for arm in a.arms.split(",")}
+    freeze_exclusions(out)
     have = valid_runs(out)
     counted = {"with": ("artifact-destination--owner-p1", "with"), "ablated": ("artifact-destination--owner-p1", "ablated"),
                "ablated-adr": ("adr-recorder--owner-p1", "ablated")}
     try:
         for arm, plugin in arms.items():
-            for i in range(a.runs - have.get(counted[arm], 0) if a.fill else a.runs):
+            # number on from the traces on disk, so a second --fill with the same --tag overwrites none of them
+            used = [int(m.group(1)) for f in d.iterdir() if (m := re.fullmatch(re.escape(f"{arm}-{tag}-") + r"(\d+)\.jsonl", f.name))]
+            first = max(used) + 1 if used else 0
+            for i in range(first, first + (a.runs - have.get(counted[arm], 0) if a.fill else a.runs)):
                 recs = []
                 if spent(out) > a.budget - a.reserve:
                     print("budget reached; stopping P1", flush=True)
@@ -623,8 +666,11 @@ def main():
         p.add_argument("--fill", action="store_true", help="only top each case up to --runs valid runs")
         p.add_argument("--stop-at", type=float, default=0.8,
                        help="stop launching once the five-hour usage window reaches this share (exit 3)")
+        if name == "owner":
+            p.add_argument("--arms", default="with,ablated,ablated-adr")
         if name == "run":
             p.add_argument("--skills")
+            p.add_argument("--cases", help="comma-separated case names or globs; other cases of --skills do not run")
             p.add_argument("--arms", default="with,ablated")
             p.add_argument("--parallel", type=int, default=4, help="runs at once (each run is its own plugin eval)")
             p.add_argument("--cap", type=float, default=25.0, help="--max-cost-usd for one plugin eval")
