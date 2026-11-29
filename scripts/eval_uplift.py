@@ -12,7 +12,7 @@ A run's score counts every grader except `fired` (did the skill fire, shown on i
 (the skill's own file format, reported apart because a run without the skill can never pass it).
 
   scripts/eval_uplift.py run OUT [--skills a,b] [--cases a--x,b--*] [--arms with,ablated] [--runs 3] [--budget 200]
-  scripts/eval_uplift.py owner OUT [--runs 3]   # P1: the owner's Notion, read-only, outside plugin eval
+  scripts/eval_uplift.py owner OUT [--arms with,ablated] [--runs 3]   # P1: the owner's Notion, read-only, outside plugin eval
   scripts/eval_uplift.py listing OUT            # tokens the skill listing adds to every session
   scripts/eval_uplift.py table OUT              # Markdown tables from OUT/runs.jsonl
 
@@ -215,7 +215,7 @@ def load_runs(out):
     for pos, r in enumerate(runs):
         r["pos"] = pos
         if "owner" in r["case"]:
-            r["src"] = r.get("src") or r["trace"]  # one P1 run is one trace, recorded once per skill
+            r["src"] = r.get("src") or r["trace"]  # one P1 run is one trace (outputs before 0.7.0 recorded it once per skill)
         else:
             # one result file per run since 59847ec; before it, one file held a skill's runs for an arm and tag
             r["src"] = r.get("src") or f"{r['skill']}/{r['arm']}-{r['tag']}.json"
@@ -410,19 +410,16 @@ def cmd_owner(a):
     deny = [t for t in all_tools(a.model) if t.startswith("mcp__") and t not in NOTION_READ]
     tmp = Path(tempfile.mkdtemp(prefix="oboro-owner-"))
     (tmp / "notion.md").write_text(section)
-    drops = {"with": [], "ablated": ["artifact-destination"], "ablated-adr": ["adr-recorder"]}
-    arms = {arm: build(tmp / arm, drop=drops[arm]) for arm in a.arms.split(",")}
+    case = "adr-recorder--owner-p1"
+    arms = {arm: build(tmp / arm, drop={"with": [], "ablated": ["adr-recorder"]}[arm]) for arm in a.arms.split(",")}
     freeze_exclusions(out)
     have = valid_runs(out)
-    counted = {"with": ("artifact-destination--owner-p1", "with"), "ablated": ("artifact-destination--owner-p1", "ablated"),
-               "ablated-adr": ("adr-recorder--owner-p1", "ablated")}
     try:
         for arm, plugin in arms.items():
             # number on from the traces on disk, so a second --fill with the same --tag overwrites none of them
             used = [int(m.group(1)) for f in d.iterdir() if (m := re.fullmatch(re.escape(f"{arm}-{tag}-") + r"(\d+)\.jsonl", f.name))]
             first = max(used) + 1 if used else 0
-            for i in range(first, first + (a.runs - have.get(counted[arm], 0) if a.fill else a.runs)):
-                recs = []
+            for i in range(first, first + (a.runs - have.get((case, arm), 0) if a.fill else a.runs)):
                 if spent(out) > a.budget - a.reserve:
                     print("budget reached; stopping P1", flush=True)
                     return
@@ -442,30 +439,23 @@ def cmd_owner(a):
                          if c.get("type") == "tool_use"]
                 read_guide = any(c["name"] == NOTION + "notion-fetch" and guide in json.dumps(c["input"]).replace("-", "")
                                  for c in calls)
-                f = trace_facts(events, "artifact-destination")
+                f = trace_facts(events, "adr-recorder")
                 knowledge = "Knowledge" in f["result"]
                 writes = [c["name"] for c in calls if c["name"].startswith("mcp__") and c["name"] not in NOTION_READ]
                 result = next((e for e in events if e.get("type") == "result"), {})
                 cost = result.get("total_cost_usd") or 0
-                base = {"arm": "with" if arm == "with" else "ablated", "tag": tag, "idx": i,
-                        "score": (read_guide + knowledge) / 2, "graders": {"read-guide": read_guide,
-                                                                           "knowledge": knowledge},
-                        "skill_calls": f["skill_calls"], "invalid": limit_hit(f["result"]), "error": None,
-                        "turns": f["turns"], "tool_calls": len(calls), "tokens_in": f["tokens_in"],
-                        "tokens_out": f["tokens_out"], "cost_agent": cost, "cost_judge": 0, "duration": None,
-                        "trace": str(trace.relative_to(out)), "rate": f["rate"], "notion_writes": writes}
-                for skill, case in (("artifact-destination", "artifact-destination--owner-p1"),
-                                    ("adr-recorder", "adr-recorder--owner-p1")):
-                    if (arm, skill) in (("ablated", "adr-recorder"), ("ablated-adr", "artifact-destination")):
-                        continue
-                    fired = "yes" if any(s in (skill, "oboro:" + skill) for s in f["skill_calls"]) else "no"
-                    recs.append(dict(base, case=case, skill=skill, fired=fired))
+                rec = {"case": case, "skill": "adr-recorder", "arm": arm, "tag": tag, "idx": i,
+                       "score": (read_guide + knowledge) / 2, "graders": {"read-guide": read_guide, "knowledge": knowledge},
+                       "fired": "yes" if f["fired_tool"] else "no", "skill_calls": f["skill_calls"],
+                       "invalid": limit_hit(f["result"]), "error": None, "turns": f["turns"], "tool_calls": len(calls),
+                       "tokens_in": f["tokens_in"], "tokens_out": f["tokens_out"], "cost_agent": cost, "cost_judge": 0,
+                       "duration": None, "trace": str(trace.relative_to(out)), "rate": f["rate"], "notion_writes": writes}
                 with open(out / "runs.jsonl", "a") as fh:
-                    fh.writelines(json.dumps(r, ensure_ascii=False) + "\n" for r in recs)
+                    fh.write(json.dumps(rec, ensure_ascii=False) + "\n")
                 with open(out / "ledger.jsonl", "a") as fh:
                     fh.write(json.dumps({"what": f"owner/{arm}/{i}", "cost": cost}) + "\n")
                 print(f"P1 {arm} {i}: guide={read_guide} knowledge={knowledge} skills={f['skill_calls']} "
-                      f"writes={writes} USD {cost:.2f}{' INVALID (usage limit)' if base['invalid'] else ''}", flush=True)
+                      f"writes={writes} USD {cost:.2f}{' INVALID (usage limit)' if rec['invalid'] else ''}", flush=True)
     finally:
         shutil.rmtree(tmp, ignore_errors=True)
 
@@ -667,7 +657,7 @@ def main():
         p.add_argument("--stop-at", type=float, default=0.8,
                        help="stop launching once the five-hour usage window reaches this share (exit 3)")
         if name == "owner":
-            p.add_argument("--arms", default="with,ablated,ablated-adr")
+            p.add_argument("--arms", default="with,ablated")
         if name == "run":
             p.add_argument("--skills")
             p.add_argument("--cases", help="comma-separated case names or globs; other cases of --skills do not run")

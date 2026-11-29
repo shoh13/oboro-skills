@@ -6,7 +6,7 @@ disable-model-invocation: true
 
 # setup-oboro
 
-oboro のスキルのうち、端末ごとに違う値を使うものは、この設定ファイルを読む。今は org-file-conventions が `[org]`、artifact-destination と adr-recorder が `[destination]`、kataribe と kataribe-slides が `[kataribe]` を使う。
+oboro のスキルのうち、端末ごとに違う値を使うものは、この設定ファイルを読む。今は org-file-conventions が `[org]`、adr-recorder が `[destination]`、kataribe と kataribe-slides が `[kataribe]` を使う。
 
 ## 設定ファイル
 
@@ -23,7 +23,7 @@ oboro のスキルのうち、端末ごとに違う値を使うものは、こ�
 | `org.memo_template` | `org-capture-templates` の、手でタイトルを入れて作るメモのキー | org-file-conventions | `"m"` |
 | `org.node_template` | `org-roam-capture-templates` の、ノード検索から作るときのキー | org-file-conventions | `"d"` |
 | `org.shell_init` | org-babel の shell ブロックで `source` するファイル（非対話シェルで PATH を通すため） | org-file-conventions | `["~/.local/share/google-cloud-sdk/path.zsh.inc"]` |
-| `destination.adr_dir` | 個人の ADR（1つの Repo のコードに閉じない設計判断）の置き場。指示ファイルやルールのページが保存先を決めていないときだけ使う | artifact-destination、adr-recorder | `"~/notes/adr"` |
+| `destination.adr_dir` | 個人の ADR（1つの Repo のコードに閉じない設計判断）の置き場。指示ファイルやルールのページが保存先を決めていないときだけ使う | adr-recorder | `"~/notes/adr"` |
 | `kataribe.char_sources` | 立ち絵の素材の zip の置き場。環境変数 `KATARIBE_CHAR_SOURCES` があれば、そちらを使う | kataribe、kataribe-slides | `"~/Documents/kataribe-assets"` |
 | `kataribe.output_dir` | 成果物（動画、スライドなど）の置き場。この下の `<プロジェクトのディレクトリ名>-<パスから作る8文字>` に出す。コマンドの `--out` があれば、そちらを使う | kataribe、kataribe-slides | `"~/Movies/kataribe"` |
 
@@ -53,7 +53,7 @@ memo_dir = "~/repo/05_org/roam"
    - `kataribe.output_dir`：今ある成果物（`video.html` か `slides.pptx` と、隣の `script.json` の親）の場所を `mdfind -name video.html` と `mdfind -name slides.pptx` で探して根拠にする。成果物がプロジェクトの下の `out/` にあるなら、既定と同じなので書かない（書くと、次から出力先が変わる）。プロジェクトの外の 1 つのディレクトリにそろっているときと、ユーザーが置き場を指定したときだけ候補にする。
    見つからない値は空のままにして、ユーザーに聞く。使わない値は書かない。値のない節（`[destination]` など）は書かない。`org.dir` は `[org]` を書くときに必須で、決まらなければ `[org]` を書かない。ほかの値は欠けてもよい。欠けたときの動き方は、使うスキルが決める。
    - `[org]` の値：org-file-conventions の手順 0 の表。
-   - `destination.adr_dir`：artifact-destination が、これまでどおり `references/保存先ポリシー.md` と確認で決める。
+   - `destination.adr_dir`：adr-recorder が、これまでどおり保存先を尋ねる。
    - `kataribe.char_sources`：kataribe が `KATARIBE_CHAR_SOURCES`、なければ既定の `~/Documents/kataribe-assets` を使う。
    - `kataribe.output_dir`：kataribe が `--out`、なければ既定の `<project>/out` を使う。
 3. すべての値と根拠を表で示し、そのまま書くか、直すかを確かめる。
