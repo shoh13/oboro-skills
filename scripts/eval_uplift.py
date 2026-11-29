@@ -180,6 +180,8 @@ def window_full(out, stop_at, stop_weekly=None):
     """True when the latest run saw the account's five-hour window at or above stop_at, or its seven-day window
     at or above stop_weekly (stop_at when unset). The eval runs share the account's usage limits with every
     other session, so the runner stops instead of hitting them."""
+    if STOP.is_set():
+        return True
     runs = out / "runs.jsonl"
     rates = [r["rate"] for r in map(json.loads, runs.read_text().splitlines()) if r.get("rate")] if runs.exists() else []
     for name, limit in (("five_hour", stop_at), ("seven_day", stop_at if stop_weekly is None else stop_weekly)):
