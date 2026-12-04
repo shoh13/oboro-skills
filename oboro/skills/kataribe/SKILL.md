@@ -1,11 +1,18 @@
 ---
 name: kataribe
-description: "台本（script.json）と画面（scenes.html）から、音声の実測長に同期した、ずんだもん・四国めたんなど VOICEVOX のキャラクター2人の掛け合いの解説動画（立ち絵の表情・口パク・まばたきつき）を単一HTMLで作る。"
+description: "台本（script.json）から、ずんだもん・四国めたんなど VOICEVOX のキャラクター2人の掛け合いの解説を作る。音声の実測長に同期した解説動画（単一HTML・mp4。立ち絵の表情・口パク・まばたきつき）と、地の文を本文に、キャラクターのコメントをテロップにした音声なしの PowerPoint（pptx）の2種類。"
 disable-model-invocation: true
 ---
-# kataribe:video
+# kataribe
 
-台本と画面から、字幕・シーン・章・立ち絵が音声の実測長に同期して切り替わる単一HTML（`out/video.html`）と、文字起こし（`out/transcript.md`）を作る。話者はずんだもん・四国めたん・春日部つむぎ・雨晴はう・あんこもんから2人までで、行ごとに話者と表情を決める掛け合いの形式。
+台本から、解説の動画（字幕・シーン・章・立ち絵が音声の実測長に同期して切り替わる単一HTML `out/video.html` と文字起こし `out/transcript.md`。mp4 も作れる）か、スライド（`out/slides.pptx`）を作る。話者はずんだもん・四国めたん・春日部つむぎ・雨晴はう・あんこもんから2人までで、行ごとに話者と表情を決める掛け合いの形式。
+
+## 動画か、スライドか
+
+- 音声つきの動画が欲しいなら、この `SKILL.md` の手順（`build`・`shoot`・`mp4` など）に従う。台本の各行は `speaker` が必須。
+- 音声なしの PowerPoint が欲しいなら、[references/slides.md](references/slides.md) を読み、その手順に従う。台本は同じ `script.json` で、`speaker` のない地の文が解説として本文に出る（TTS も Docker も要らない）。
+- 「動画」「mp4」「音声」と言われたら動画、「スライド」「PowerPoint」「pptx」と言われたらスライド。どちらか分からないときは、ファイルを書く前にユーザーに聞く。両方が欲しいなら、同じ台本から2回作る。
+- 最初の「立ち絵素材の確認」と「話者の口調」「実行環境」は、動画とスライドで共通。
 
 ## 最初に行うこと（立ち絵素材の確認）
 
@@ -69,7 +76,7 @@ uv run --project <プラグインのルート> kataribe assets
 }
 ```
 
-- 各行の `speaker`（必須）は話者で、`ずんだもん`、`四国めたん`、`春日部つむぎ`、`雨晴はう`、`あんこもん` のどれか。1本で使える話者は2人まで（3人目が出た行で lint と build が失敗する）。使える話者は、声（`src/kataribe/voices.py`）と立ち絵の定義の両方がある話者。その行は、その声で合成する。冒頭に `voice` は書かない（書くと、`speaker` のない行がエラーになる）。`speaker` のない地の文は、スライド（`oboro:kataribe-slides`）でだけ使える。
+- 各行の `speaker`（必須）は話者で、`ずんだもん`、`四国めたん`、`春日部つむぎ`、`雨晴はう`、`あんこもん` のどれか。1本で使える話者は2人まで（3人目が出た行で lint と build が失敗する）。使える話者は、声（`src/kataribe/voices.py`）と立ち絵の定義の両方がある話者。その行は、その声で合成する。冒頭に `voice` は書かない（書くと、`speaker` のない行がエラーになる）。`speaker` のない地の文は、スライド（[references/slides.md](references/slides.md)）でだけ使える。
 - 各行の `expression`（任意）は表情。省略すると `normal`。使える表情と立ち絵の表示は「立ち絵の素材」を見る。
 
 `scenes.html` の `<section data-scene="s1">` が、台本の `scenes[].id` に対応する。

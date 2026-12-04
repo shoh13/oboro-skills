@@ -129,3 +129,12 @@ Notion の描画で残った記法と、Notion の `[DB]スキル v2` を前提�
 - **evidence-research は残しました。** 親が問い、対象範囲、基準日、証拠水準を渡す契約で、直接呼ぶと必須の入力が欠けます。`/` に出しても起動率は上がりません。起動 0/6 は description の問題なので、単位 4 で扱います。（2026-12-05 に、必要最小限を guided-setup に折り込んで外しました。下の「evidence-research を guided-setup に折り込んで外した」）
 - **測ったこと。** 一覧の常時トークンは model-only で +545（前）、+550（後）でした。差は測定の揺れの内です。`/` の一覧には adr-recorder が加わりました（init の slash_commands で確認）。
 - **費用と出力先。** adr-recorder の WITH の実測は USD 8.47（一覧の測定を含む、両版の合計。list-price の見積もり）。出力先は `/Users/taguchishoh/.orca/bots/new-bot/reports/oboro-skills-eval-2026-12-04/unit3/`（リポジトリの外）です。
+
+## kataribe-slides を kataribe に統合して外した（2026-12-05、持ち主の判断）
+
+持ち主は、`/oboro:kataribe-slides` を `/oboro:kataribe` に統合し、動画とスライドの手順を `oboro/skills/kataribe/references/` に分けることを決めました（reframe の単位 7）。
+
+- **統合後の構成。** `oboro/skills/kataribe/SKILL.md` に「動画か、スライドか」の選び方と共通事項を書き、スライドの手順は `oboro/skills/kataribe/references/slides.md` に置きました。
+- **外したもの。** `oboro/skills/kataribe-slides/`（SKILL.md、README.md、pyproject.toml、uv.lock、agents/openai.yaml、`src/kataribe` の写し 376K）、`oboro/skills/kataribe/tests/test_skill_copies.py`（2 つの写しが 1 バイトでも違えば失敗するテスト）、`oboro/evals/kataribe-slides--pptx` を `oboro/evals/kataribe--pptx` に改めたもの、eval_uplift.py の `kataribe-slides` の許可。
+- **CI。** `.github/workflows/kataribe.yml` は、もう写しを比べないので、matrix を外して `oboro/skills/kataribe` の 1 か所だけで pytest を走らせます。
+- **版。** 0.9.0 → 0.10.0（スキル 11 件 → 10 件）。

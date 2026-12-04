@@ -40,7 +40,6 @@ BASE_GRANTS = ["Bash", "Write", "Edit"]
 PYPI = ["WebFetch(domain:pypi.org)", "WebFetch(domain:files.pythonhosted.org)"]
 GRANTS = {  # operator grants on top of BASE_GRANTS; a case cannot grant gated tools itself
     "kataribe": PYPI,
-    "kataribe-slides": PYPI,
     "guided-setup": ["WebFetch(domain:cli.github.com)", "WebFetch(domain:docs.github.com)"],
     "audit-security-exposure": ["WebFetch(domain:www.ipa.go.jp)"],
 }

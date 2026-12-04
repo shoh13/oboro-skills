@@ -49,7 +49,7 @@ UV_PROJECT_ENVIRONMENT="$HOME/.cache/kataribe/venv" uv run --frozen --project <�
 
 ### スキルを入れる
 
-インストール方法は [リポジトリの README](../../../README.md) を参照してください。動画は `oboro:kataribe`、スライドは `oboro:kataribe-slides` です。
+インストール方法は [リポジトリの README](../../../README.md) を参照してください。動画もスライドも `oboro:kataribe` です。どちらを作るかは SKILL.md の「動画か、スライドか」で決めます。
 
 ## プロジェクトの形
 
@@ -148,7 +148,7 @@ uv run --project <プラグイン> kataribe slides <project>
 open <出力先>/slides.pptx  # 出力先は slides が標準エラーに出す「出力先: …」のパス。その行がなければ <project>/out
 ```
 
-詳しい規則は [スライドスキル](../kataribe-slides/SKILL.md) を見てください。
+詳しい規則は [スライドの手順](references/slides.md) を見てください。
 
 ## 設定（環境変数）
 
@@ -193,15 +193,15 @@ uv run kataribe assets
 
 ## 開発
 
-動画（`oboro/skills/kataribe`）とスライド（`oboro/skills/kataribe-slides`）は、同じ実行コード（`src/kataribe`、`pyproject.toml`、`uv.lock`）を別々に同梱しています。テストは `oboro/skills/kataribe/tests/` にだけあり、どちらのディレクトリで実行しても、そのディレクトリの `src/kataribe` を検査します。実行コードを直したら、両方のディレクトリを同じにして、両方で実行します。
+動画とスライドは、同じ実行コード（`src/kataribe`、`pyproject.toml`、`uv.lock`）を使います。テストは `tests/` にあり、このディレクトリで実行します。実行コードを直したら、このディレクトリで走らせます。
 
 ```sh
-cd oboro/skills/kataribe        # スライドは oboro/skills/kataribe-slides
+cd oboro/skills/kataribe
 uv run pytest                      # 全部
 uv run pytest -m "not integration" # Docker の VOICEVOX を使うテストを飛ばす
 ```
 
-`tests/test_skill_copies.py` は、2つのディレクトリの実行コードが1バイトでも違うと失敗します。`tests/test_art.py` は、どちらのディレクトリにも立ち絵の素材（`.psd`・`.zip`）や余分な定義が git で追跡されていないことを確かめます。GitHub Actions の `.github/workflows/kataribe.yml` は、どちらかのディレクトリを変える PR と main への push のたびに、両方のディレクトリで `uv run pytest -m "not integration"` を実行します。
+`tests/test_art.py` は、立ち絵の素材（`.psd`・`.zip`）や余分な定義が git で追跡されていないことを確かめます。GitHub Actions の `.github/workflows/kataribe.yml` は、このディレクトリを変える PR と main への push のたびに `uv run pytest -m "not integration"` を実行します。
 
 `integration` マーカーのテストは、実際の VOICEVOX（Docker）を使います。Docker が使えないときは自動で飛ばされます。立ち絵は、テストではネットワークから取得せず、テスト用の小さな素材（`tests/fake_art.py`）を使います。
 
@@ -215,8 +215,8 @@ uv run pytest -m "not integration" # Docker の VOICEVOX を使うテストを�
 - `src/kataribe/mouth.py`: 音声の音量から口パクの段階を計算する。
 - `src/kataribe/player/`: 単一HTMLのプレーヤー（HTML・CSS・JS）。`cast.js` は立ち絵の表情・口・まばたきを決める純粋な関数。`keys.js` はキー操作の表と判定の純粋な関数。`kit.css` は図の部品（`kt-`）で、プレーヤーとスライドの図に埋め込む。
 - `src/kataribe/slides.py`: スライド（`slides`）の PowerPoint の組み立て（python-pptx）。`diagrams.py` は図を撮る、`images.py` は `scenes.html` の画像を埋め込む。
-- `../kataribe/SKILL.md`・`../kataribe-slides/SKILL.md`: このプラグインを使う Claude Code スキル（動画・スライド）の仕様。振る舞いの正本です。
-- `../kataribe/tests/`: 両スキルの実行コードを検証するテスト。`tests/compare_speed.py <project>` は、音声クエリから計算した長さと build の実測長を比べ、字幕の表示速度の警告の判定が一致するかを示す（Docker が要る）。
+- `SKILL.md`・`references/slides.md`: このプラグインを使う Claude Code スキル（動画・スライド）の仕様。振る舞いの正本です。
+- `tests/`: 実行コードを検証するテスト。`tests/compare_speed.py <project>` は、音声クエリから計算した長さと build の実測長を比べ、字幕の表示速度の警告の判定が一致するかを示す（Docker が要る）。
 
 ## 同梱している第三者の素材
 

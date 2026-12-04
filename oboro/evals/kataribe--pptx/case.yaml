@@ -1,7 +1,7 @@
 schema_version: "1.1"
-name: kataribe-slides--pptx
+name: kataribe--pptx
 description: "既存の台本から、地の文を本文に、キャラクターのコメントをテロップにした PowerPoint を作る。スライドの中身は採点できないので、できたかと報告だけを見る。"
-tags: [kataribe-slides, named]
+tags: [kataribe, named]
 context:
   scaffold_script: setup.sh
 execution:
