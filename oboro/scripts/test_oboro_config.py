@@ -123,10 +123,54 @@ class OboroConfigTest(unittest.TestCase):
         self.assertEqual(code, 1)
         self.assertNotIn("Traceback", err)
 
+    def test_path_は壊れた設定でもパスを出す(self):
+        code, out, err = self.run_cli("path", config_text="[org\n")
+        self.assertEqual(code, 0, err)
+        self.assertEqual(out.strip(), str(self.config))
+
+    def run_without_tomllib(self, *args, config_text=None):
+        """tomllib が使えない Python（3.10 以下）を模す。"""
+        if config_text is not None:
+            self.config.parent.mkdir(parents=True, exist_ok=True)
+            self.config.write_text(config_text, encoding="utf-8")
+        env = {"HOME": str(self.home), "PATH": os.environ.get("PATH", ""), "OBORO_CONFIG": str(self.config)}
+        code = (
+            "import runpy, sys\n"
+            "sys.modules['tomllib'] = None\n"
+            f"sys.argv = [{str(SCRIPT)!r}, *sys.argv[1:]]\n"
+            f"runpy.run_path({str(SCRIPT)!r}, run_name='__main__')\n"
+        )
+        p = subprocess.run([sys.executable, "-I", "-c", code, *args], capture_output=True, text=True, env=env)
+        return p.returncode, p.stdout, p.stderr
+
+    def test_tomllib_がない_Python_でも_設定がなければ_なしと出す(self):
+        code, out, err = self.run_without_tomllib("check")
+        self.assertEqual(code, 0, err)
+        self.assertIn("状態: なし", out)
+
+    def test_tomllib_がない_Python_では_理由を出し_トレースバックを出さない(self):
+        code, _, err = self.run_without_tomllib("check", config_text='[org]\ndir = "~/o"\n')
+        self.assertEqual(code, 1)
+        self.assertIn("Python 3.11 以上", err)
+        self.assertNotIn("Traceback", err)
+
+    def test_tomllib_がない_Python_でも_path_は出す(self):
+        code, out, err = self.run_without_tomllib("path", config_text="x")
+        self.assertEqual(code, 0, err)
+        self.assertEqual(out.strip(), str(self.config))
+
     def test_引数がなければ_使い方を出して終了コード1(self):
         code, _, err = self.run_cli()
         self.assertEqual(code, 1)
         self.assertIn("使い方", err)
+
+
+# tomllib（3.11 以上）で設定を読む試験は、3.10 以下では飛ばす。3.10 以下で守るのは下の 3 つ
+# （tomllib がないことの伝え方と、path と使い方）。
+_NEEDS_TOMLLIB = ("test_path_", "test_tomllib_", "test_引数がなければ")
+for _name in list(vars(OboroConfigTest)):
+    if _name.startswith("test_") and not _name.startswith(_NEEDS_TOMLLIB):
+        setattr(OboroConfigTest, _name, unittest.skipIf(sys.version_info < (3, 11), "tomllib は 3.11 以上")(getattr(OboroConfigTest, _name)))
 
 
 if __name__ == "__main__":

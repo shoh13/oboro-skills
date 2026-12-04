@@ -13,10 +13,16 @@
 またはキーが表にない・型が違う。使うスキルは、1 のときに設定がないものとして続けるか、ユーザーに伝えるかを決める。
 """
 
+from __future__ import annotations
+
 import os
 import sys
-import tomllib
 from pathlib import Path
+
+try:
+    import tomllib
+except ImportError:  # Python 3.10 以下。読めないことは load で伝える。
+    tomllib = None
 
 # 節 → キー → 型。"str" は空でない文字列、"str-list" は空でない文字列の配列。
 ALLOWED = {
@@ -60,6 +66,8 @@ def load(path: Path) -> dict | None:
         return None
     except (OSError, UnicodeDecodeError) as e:
         raise ConfigError(f"設定ファイルを読めません: {path}（{e}）") from None
+    if tomllib is None:
+        raise ConfigError("Python 3.11 以上が必要です（tomllib がありません）。python3 を 3.11 以上にしてください")
     try:
         data = tomllib.loads(text)
     except tomllib.TOMLDecodeError as e:
@@ -128,11 +136,12 @@ def main(argv: list[str]) -> int:
         print("使い方: oboro_config.py path | check | get SECTION.KEY | show SECTION", file=sys.stderr)
         return 1
     cmd, path = argv[0], config_path()
+    if cmd == "path":  # 設定の中身を読まないので、壊れた設定でもパスは出せる
+        print(path)
+        return 0
     try:
         data = load(path)
-        if cmd == "path":
-            print(path)
-        elif cmd == "check":
+        if cmd == "check":
             if data is None:
                 print(f"状態: なし（{path} がありません。setup-oboro で作れます）")
             else:
@@ -146,6 +155,9 @@ def main(argv: list[str]) -> int:
                 print(line)
     except ConfigError as e:
         print(f"エラー: {e}", file=sys.stderr)
+        return 1
+    except Exception as e:  # 想定外でもトレースバックは出さず、終了コードで伝える
+        print(f"エラー: 設定を処理できませんでした（{type(e).__name__}: {e}）", file=sys.stderr)
         return 1
     return 0
 
