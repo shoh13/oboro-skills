@@ -1,6 +1,6 @@
 {
   "name": "oboro",
-  "version": "0.7.0",
+  "version": "0.8.0",
   "description": "自作のエージェントスキル。",
   "skills": "./skills/",
   "interface": {
