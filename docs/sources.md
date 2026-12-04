@@ -33,7 +33,6 @@
 | スキル | v2 の出典欄 |
 | --- | --- |
 | apply-research-to-project | 自作。旧「調査結果をプロジェクトに反映する」から再設計 |
-| evidence-research | 既存 research の調査責務を Phase 9 合成 Contract に基づき抽出（research は mattpocock 由来） |
 | format-project-page | 自作。旧「プロジェクトページを整える」から責務を限定して再設計 |
 | gas-typescript | 自作。旧 gas-typescript から再設計 |
 | ja-lint-register | 自作 |
@@ -101,6 +100,14 @@ Notion の描画で残った記法と、Notion の `[DB]スキル v2` を前提�
 - **移した先。** 呼ぶ側の 5 件の「保存先」に、それぞれが使う分だけを書きました。全部の順序が要るのは adr-recorder だけです。ユーザーの指定、Repo の規則（なければ `docs/adr/`）、指示ファイルが参照するルールのページ（正本）、設定の `destination.adr_dir`、尋ねる、の順です。Repo の規則を `docs/adr/` より先にしました。前の版は逆の順に書いてあり、評価では両方の腕が Repo の規則に従っていました。apply-research-to-project、guided-retrospective、photo-poster、profile-deep-dive は、もとから本文に「指定されたものを使い、決まらなければ確かめる」があったので、1〜3 行を足しただけです。共有の参照ファイルを 1 つ置く案は、呼ぶたびに 1 回余分に読み、スキルどうしがパスでつながるので選びませんでした。`references/保存先ポリシー.md` と `references/検証ケース.md` も一緒に外しました。検証ケースのうち、設定の `destination.adr_dir` を使う場面は、評価のケース（adr-recorder--config）にしました。
 - **確かめたこと。** 保存先の決め方を採点するケースを 7 件にし（artifact-destination の 2 件を adr-recorder に移し、5 件を足した）、main と 0.7.0 で各腕 3 回ずつ測りました。全部入りの点は、7 件とも両方の版で 1.00 でした。持ち主の環境（P1）でも、0.7.0 で 3 回とも運用ガイドを読み、Knowledge に決めました。上積み（スキルを外した腕との差）は 5 件で同じか増え、2 件で減りました。減った 2 件では、全部入りの点は同じで、スキルを外した腕の点が上がりました。repo-rule の減りは揺れの幅の中です。which-profile は揺れの幅を超えましたが、その腕はどちらの版でも profile-deep-dive を外してあり、main でも artifact-destination は呼ばれていません。表と理由は PR #18 のコメント（https://github.com/shoh13/oboro-skills/pull/18#issuecomment-7256051280）にあります。
 
+## evidence-research を guided-setup に折り込んで外した（2026-12-05、持ち主の判断）
+
+持ち主は、evidence-research を guided-setup に必要最小限だけ残して廃止することを決めました。evidence-research は、guided-setup の中で呼ばれる部品として使われていました。
+
+- **残した最小限。** guided-setup の「公式情報の確認」に、トップレベルで仕様に依存する場合の確認先（一次情報だけ）、ステップごとの根拠の付け方、未確認の分け方、公式の範囲の外へ広げないこと、取得失敗時に推測で断定しないことを書きました。親から packet を受け取る場合の検査（allowlist、`source_scope_hash`、Target identity、freshness、claims、pointers）は、そのまま残しました。
+- **外したもの。** `oboro/skills/evidence-research/`、その評価ケース 2 件、eval_uplift.py の許可（WebSearch、WebFetch）、apply-research-to-project の「`evidence-research` を呼ぶ」の記述。
+- **測ったこと。** guided-setup--gh-auth は、0.8.1 の 5 回（score 平均 0.87、one-step 3/5、入力トークン平均 155k）と、0.9.0 の 3 回（score 平均 0.89、one-step 2/3、入力トークン平均 97k）を比べました。一覧の常時トークンは約 1,645 から約 1,420 へ減りました。詳細は PR と `/Users/taguchishoh/.orca/bots/new-bot/reports/oboro-skills-eval-2026-12-05/remove-evidence-research/summary.md` にあります。
+
 ## setup-oboro と端末ごとの設定（2026-11-28）
 
 - **出どころ。** 自作。pstack の setup-pstack（端末の状態を調べ、決めた値をリポジトリの外の設定ファイルに書き、各スキルがそれを読む）を手本にしました。
@@ -119,6 +126,6 @@ Notion の描画で残った記法と、Notion の `[DB]スキル v2` を前提�
 - **adr-recorder は外しました（`/oboro:adr-recorder` で呼べます）。** 判断の記録は持ち主が直接頼む作業で、直接の依頼で起動しました（起動 17/18 → 18/18）。入力が欠けたときは、判断・背景・代替案を創作せず、保存先を尋ねる手順があります。
 - **org-file-conventions は残しました。** 書式の背景知識で、新規作成や追記のときに呼ばれて使うものです。単独の作業ではありません。
 - **guided-setup は残しました。** 親から渡された目標（1 つの対象、環境、必要権限、確認方法）を前提とする部品です。直接の依頼でも 3/3 で起動しましたが、`/` に出す必要はありません。
-- **evidence-research は残しました。** 親が問い、対象範囲、基準日、証拠水準を渡す契約で、直接呼ぶと必須の入力が欠けます。`/` に出しても起動率は上がりません。起動 0/6 は description の問題なので、単位 4 で扱います。
+- **evidence-research は残しました。** 親が問い、対象範囲、基準日、証拠水準を渡す契約で、直接呼ぶと必須の入力が欠けます。`/` に出しても起動率は上がりません。起動 0/6 は description の問題なので、単位 4 で扱います。（2026-12-05 に、必要最小限を guided-setup に折り込んで外しました。下の「evidence-research を guided-setup に折り込んで外した」）
 - **測ったこと。** 一覧の常時トークンは model-only で +545（前）、+550（後）でした。差は測定の揺れの内です。`/` の一覧には adr-recorder が加わりました（init の slash_commands で確認）。
 - **費用と出力先。** adr-recorder の WITH の実測は USD 8.47（一覧の測定を含む、両版の合計。list-price の見積もり）。出力先は `/Users/taguchishoh/.orca/bots/new-bot/reports/oboro-skills-eval-2026-12-04/unit3/`（リポジトリの外）です。
