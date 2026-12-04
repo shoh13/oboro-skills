@@ -29,18 +29,18 @@ user-invocable: false
 ### verified evidence packetの継承
 
 - 親からpacketが渡された場合、Hard Source Allowlistと`source_scope_hash`の整合、Target identityの完全一致、freshness、今回必要なclaims、全source pointerのallowlist内一致を検査する。
-- 合格したpacketをそのまま使用し、保存先を再解決せず、`evidence-research`を再起動しない。
+- 合格したpacketをそのまま使用し、保存先を再解決せず、再調査しない。
 - allowlist、target、freshness、必要claim、pointerのいずれかが不足または不一致なら、guided-setup自身で調査を代行せず、failure type、受領packet、停止理由、再開地点を親へ返して停止する。
 
-### evidence-research
+### 公式情報の確認
 
 - 条件：verified evidence packetが提供されていないトップレベル起動で、画面、CLI、認証手順、権限、URLがサービスの現在仕様に依存する場合だけ。
-- 渡すもの：共通実行コンテキスト7項目、確認すべき1つの手順、Target identity、対象サービス、環境、基準日、公式情報限定のHard Source Allowlistと証拠水準。
-- 受け取るもの：`source_scope_hash`、claims、source pointers、Target identity、Retrieved at、公式手順、現在の画面ラベル、必要権限、制約、確認方法、不確実性。
-- 副作用：なし。
-- 不足時：対象アカウントまたは環境が結果を変える場合だけ子が確認する。
+- 確認先：サービスまたはツールの公式ドキュメント、公式CLIのヘルプ、公式の画面ラベルなど一次情報だけ。二次情報は根拠にしない。
+- 各ステップの画面ラベル、CLI操作、必要権限には、根拠にした公式ページまたはコマンド出力を付ける。
+- 公式で確認できなかった点は「未確認」として分け、推測で埋めない。確認先を公式の範囲の外へ広げない。
+- 不足時：対象アカウントまたは環境が結果を変える場合だけ、親またはユーザーへ確認する。
 - 競合時：親の権限・公開範囲・禁止範囲と公式手順が衝突したら停止して親へ返す。
-- 起動失敗時：子固有手順を代行せず、失敗依存名、渡したContract、部分成果、副作用、再開地点を返し、後続を0件のまま停止する。
+- 取得失敗時：取得できなかった点を未確認として親へ返し、推測で手順を断定しない。
 
 ## 出力Contract
 
@@ -51,13 +51,13 @@ user-invocable: false
 - **Secrets：**値を含めず、設定先と変数名またはcredential名だけ。
 - **Resume point：**中断時の次の1ステップ。
 - **Rollback：**接続解除または設定取消の方法。
-- **Notes：**親の環境設定へ記録すべき非秘密情報。
+- **Notes：**親の環境設定へ記録すべき非秘密情報、確認に使った公式情報、未確認事項。
 
 ## 手順
 
 1. 入力を検査し、目標を1サービス・1接続・1権限境界へ絞る。複数なら親へ分割案を返す。
 2. verified evidence packetが渡された場合は、allowlist、`source_scope_hash`、Target identity、freshness、必要claims、source pointersを検査する。合格なら再調査せず使用し、不足・不一致なら停止する。
-3. packetがないトップレベル起動で現在仕様に依存する場合だけ`evidence-research`を1回呼ぶ。子起動失敗時は代行せずfail-fastする。
+3. packetがないトップレベル起動で現在仕様に依存する場合だけ、上の「公式情報の確認」に従って公式情報を確認してから手順を組み立てる。
 4. AIが接続済みツールで安全に直接実行できる操作と、人間しか行えない操作を分ける。
 5. 全体の工程数、変更対象、課金・公開範囲・権限への影響を短く示す。
 6. 現在の1ステップだけを提示する。アクセス先、画面ラベルまたはCLI操作、期待結果を含める。
@@ -82,9 +82,10 @@ user-invocable: false
 - 長い手順を一括提示する。
 - APIキー、パスワード、ワンタイムコード、秘密鍵をチャットまたは文書へ貼らせる。
 - 非公式情報だけで現在の画面、URL、権限を断定する。
-- 親からverified evidence packetを受け取った後に`evidence-research`を再起動する。
+- 親からverified evidence packetを受け取った後に再調査する。
 - packetの不足・不一致をguided-setup自身の調査で補う。
-- エラーまたは子起動失敗を解消せず後続手順へ進む。
+- 公式で確認できない点を事実として書く。
+- エラーを解消せず後続手順へ進む。
 - 秘密値を保存、再表示、親へ返却する。
 - 開発環境全体の設定ファイルを書き換える。
 
@@ -96,5 +97,5 @@ user-invocable: false
 - 出力Contractに再開地点と取消方法があることを確認する。
 - 親の作業範囲と禁止範囲を越えていないことを確認する。
 - packet提供時にallowlist、`source_scope_hash`、Target identity、freshness、必要claims、source pointersを検査していることを確認する。
-- packet使用時の`evidence-research`再起動が0、保存先再解決が0、秘密値が0であることを確認する。
-- 子起動失敗時に後続0、親代行0、再開地点ありでfail-fastすることを確認する。
+- packet使用時の再調査が0、保存先再解決が0、秘密値が0であることを確認する。
+- 公式情報の確認で根拠を付けた手順と、未確認として分けた点が出力に区別されていることを確認する。
