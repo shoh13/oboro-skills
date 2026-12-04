@@ -1,0 +1,32 @@
+name: oboro-scripts
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - "oboro/scripts/**"
+      - ".github/workflows/oboro-scripts.yml"
+  pull_request:
+    paths:
+      - "oboro/scripts/**"
+      - ".github/workflows/oboro-scripts.yml"
+
+permissions:
+  contents: read
+
+concurrency:
+  group: oboro-scripts-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  unittest:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    defaults:
+      run:
+        working-directory: oboro/scripts
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      # 設定読みは tomllib（Python 3.11 以上）を使う。ランナーの python3 が 3.11 未満なら失敗させる。
+      - run: python3 -c "import sys, tomllib; assert sys.version_info >= (3, 11), sys.version"
+      - run: python3 -m unittest discover -s . -p 'test_*.py' -v

@@ -2,6 +2,7 @@
 name: org-file-conventions
 description: "org-roam で管理している org ノート（置き場は oboro の設定ファイルの `[org]`。setup-oboro が書く）を作る・追記するときの書式ガイド。装飾記号の前後スペース、コードブロックのresults指定、frontmatterの生成元（capture テンプレート）、id:リンクによるバックリンクなど、踏みがちな罠をまとめる。その置き場の外の org ファイルには使わない。"
 user-invocable: false
+allowed-tools: Bash(python3 "${CLAUDE_PLUGIN_ROOT}/scripts/oboro_config.py" check) Bash(python3 "${CLAUDE_PLUGIN_ROOT}/scripts/oboro_config.py" show org)
 ---
 
 # org ファイルの書き方
@@ -10,7 +11,12 @@ user-invocable: false
 
 ## 0. 設定を読む
 
-1. 設定ファイルは `~/.config/oboro/config.toml`。環境変数 `OBORO_CONFIG` があれば、そのパスを使う。`printenv OBORO_CONFIG` をこのまま実行して確かめ、変数展開を含むコマンドにしない（Claude Code が事前に検査できず、毎回確認を求めるため）。ファイルがあれば `[org]` を読む（キーの意味は setup-oboro の表）。以下の `org.dir` などは、その値を指す。
+1. 設定は、次の行の出力を読む（起動時に実行される。`~/.config/oboro/config.toml`、または環境変数 `OBORO_CONFIG` のパス。`~` は展開済み）。`状態: なし` なら設定ファイルはない。`[org]` の値の意味は setup-oboro の表。以下の `org.dir` などは、その値を指す。`エラー` が出たら、値を使わずに内容をユーザーに伝える。
+
+   !`python3 "${CLAUDE_PLUGIN_ROOT}/scripts/oboro_config.py" check 2>&1 || true`
+
+   !`python3 "${CLAUDE_PLUGIN_ROOT}/scripts/oboro_config.py" show org 2>&1 || true`
+
 2. **値が欠けているとき**は、作業に要る値がそろっているかを下の表で確かめる。欠けた値は、ほかの端末の置き場や dotfiles などの決まったパスで補わず、推測もしない。欠けている値の名前を伝え、setup-oboro で足すか、その値なしで進めるかを尋ねる。
 
    | 欠けているもの | その値なしで進めるとき |

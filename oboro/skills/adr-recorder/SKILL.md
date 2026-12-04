@@ -1,6 +1,7 @@
 ---
 name: adr-recorder
 description: "覆しにくく、文脈がないと意外で、真のトレードオフがある設計判断を、比較理由と影響を追跡できる統一形式のADRとして記録・更新する。可逆的または自明な判断には使わない。"
+allowed-tools: Bash(python3 "${CLAUDE_PLUGIN_ROOT}/scripts/oboro_config.py" get destination.adr_dir)
 ---
 
 重要な設計判断の内容を統一形式のADRとして作成・更新する。ADR以外の成果物は扱わない。
@@ -53,7 +54,7 @@ description: "覆しにくく、文脈がないと意外で、真のトレード
    - ページの規則は、今の作業がその適用範囲（題名、冒頭、規則の見出しが書く対象）に入るときだけ使う。当てはまるか判断できなければ、確定せずに尋ねる。
    - 正本を読めないとき（未接続、権限なし、取得の失敗）は、4 で補わずに尋ねる。
 4. 正本がなければ、oboro の設定ファイル（setup-oboro が書く）の `destination.adr_dir` を端末の既定にする。
-   - 設定ファイルは `~/.config/oboro/config.toml`。`printenv OBORO_CONFIG` をそのまま実行して値があれば、そのパス（変数展開を含むコマンドは Claude Code が事前に検査できない）。値の `~` はホームに展開する。
+   - 値は `python3 "${CLAUDE_PLUGIN_ROOT}/scripts/oboro_config.py" get destination.adr_dir` の出力（設定ファイルの場所は OBORO_CONFIG、なければ `~/.config/oboro/config.toml`。`~` は展開済みで、出力がなければ値がない）。`エラー` が出たら、値を使わずにユーザーに伝える。
    - そのディレクトリがあれば、そこに置き、中の既存の ADR に命名を合わせる。報告には設定ファイルのパスとキーを書く。ディレクトリがなければ、作らずに尋ねる。
 5. 1〜4 で決まらなければ、書く前に保存先を候補とともに尋ねる。
 

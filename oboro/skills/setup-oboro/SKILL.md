@@ -2,6 +2,7 @@
 name: setup-oboro
 description: "この端末での oboro の環境設定（org-roam のノートの置き場、capture テンプレートの正本、個人の ADR の置き場、kataribe の立ち絵の素材と成果物の置き場など）を調べ、ユーザーに確かめてから、リポジトリの外の設定ファイルに書く。秘密の値は書かない。「oboro の設定をして」「/setup-oboro」で使う。"
 disable-model-invocation: true
+allowed-tools: Bash(python3 "${CLAUDE_PLUGIN_ROOT}/scripts/oboro_config.py" check)
 ---
 
 # setup-oboro
@@ -57,7 +58,7 @@ memo_dir = "~/repo/05_org/roam"
    - `kataribe.char_sources`：kataribe が `KATARIBE_CHAR_SOURCES`、なければ既定の `~/Documents/kataribe-assets` を使う。
    - `kataribe.output_dir`：kataribe が `--out`、なければ既定の `<project>/out` を使う。
 3. すべての値と根拠を表で示し、そのまま書くか、直すかを確かめる。
-4. 確かめた値だけで、ファイル全体を書き直す（何度実行しても同じ結果になる）。冒頭に「setup-oboro が書く。秘密の値は書かない。」とコメントを書き、書くキーの直前にだけ、表から作った説明のコメントを書く（書かないキーの説明は書かない）。コメントも毎回表から作り直すので、手で足したコメントは残らない。表にないキーは足さない。書いたら読み直し、TOML として読めることと、表にないキーがないことを確かめる。コメントは TOML の値にならないので、この確認には影響しない。
+4. 確かめた値だけで、ファイル全体を書き直す（何度実行しても同じ結果になる）。冒頭に「setup-oboro が書く。秘密の値は書かない。」とコメントを書き、書くキーの直前にだけ、表から作った説明のコメントを書く（書かないキーの説明は書かない）。コメントも毎回表から作り直すので、手で足したコメントは残らない。表にないキーは足さない。書いたら `python3 "${CLAUDE_PLUGIN_ROOT}/scripts/oboro_config.py" check` で確かめる。`検査: OK` が出れば、TOML として読め、表にないキーと型の違いがない（コメントは値にならないので影響しない）。エラーが出たら直して、もう一度 check する。
 5. 書いたパスと、次のセッションから使われることを伝える。dotfiles で管理するときの置き方も 1 行で示す。
 
 ## 禁止事項
