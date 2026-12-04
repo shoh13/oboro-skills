@@ -11,9 +11,11 @@ oboro のスキルのうち、端末ごとに違う値を使うものは、こ�
 
 ## 今の設定
 
-起動時に次のスクリプトが走り、その出力がこの行の位置に入る。設定ファイルの状態（`状態: あり` か `なし`）、検査の結果、今の `[org]`・`[destination]`・`[kataribe]` の値（`~` は展開済み）。スクリプトは `${CLAUDE_PLUGIN_ROOT}/scripts/oboro_config.py`（検査と読み取りの共通の補助）。
+手順 1 の前に、次のコマンドで今の設定を読む。出力は、設定ファイルの状態（`状態: あり` か `なし`）、検査の結果、今の `[org]`・`[destination]`・`[kataribe]` の値（`~` は展開済み）。`${CLAUDE_PLUGIN_ROOT}/scripts/oboro_config.py` は検査と読み取りの共通の補助。
 
-!`(python3 "${CLAUDE_PLUGIN_ROOT}/scripts/oboro_config.py" check; python3 "${CLAUDE_PLUGIN_ROOT}/scripts/oboro_config.py" show org; python3 "${CLAUDE_PLUGIN_ROOT}/scripts/oboro_config.py" show destination; python3 "${CLAUDE_PLUGIN_ROOT}/scripts/oboro_config.py" show kataribe) 2>&1 || true`
+```bash
+python3 "${CLAUDE_PLUGIN_ROOT}/scripts/oboro_config.py" check; python3 "${CLAUDE_PLUGIN_ROOT}/scripts/oboro_config.py" show org; python3 "${CLAUDE_PLUGIN_ROOT}/scripts/oboro_config.py" show destination; python3 "${CLAUDE_PLUGIN_ROOT}/scripts/oboro_config.py" show kataribe
+```
 
 ## 設定ファイル
 
