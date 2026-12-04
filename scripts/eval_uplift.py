@@ -39,7 +39,6 @@ MODEL = "claude-opus-5-5"
 BASE_GRANTS = ["Bash", "Write", "Edit"]
 PYPI = ["WebFetch(domain:pypi.org)", "WebFetch(domain:files.pythonhosted.org)"]
 GRANTS = {  # operator grants on top of BASE_GRANTS; a case cannot grant gated tools itself
-    "evidence-research": ["WebSearch", "WebFetch"],  # so that ignoring the "only this source" scope is possible
     "kataribe": PYPI,
     "kataribe-slides": PYPI,
     "guided-setup": ["WebFetch(domain:cli.github.com)", "WebFetch(domain:docs.github.com)"],
