@@ -2,7 +2,7 @@
 name: org-file-conventions
 description: "org-roam で管理している org ノート（置き場は oboro の設定ファイルの `[org]`。setup-oboro が書く）を作る・追記するときの書式ガイド。装飾記号の前後スペース、コードブロックのresults指定、frontmatterの生成元（capture テンプレート）、id:リンクによるバックリンクなど、踏みがちな罠をまとめる。その置き場の外の org ファイルには使わない。"
 user-invocable: false
-allowed-tools: Bash(python3 *scripts/oboro_config.py*)
+allowed-tools: Bash(python3 "${CLAUDE_PLUGIN_ROOT}/scripts/oboro_config.py" check) Bash(python3 "${CLAUDE_PLUGIN_ROOT}/scripts/oboro_config.py" show org)
 ---
 
 # org ファイルの書き方

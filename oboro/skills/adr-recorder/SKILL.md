@@ -1,7 +1,7 @@
 ---
 name: adr-recorder
 description: "覆しにくく、文脈がないと意外で、真のトレードオフがある設計判断を、比較理由と影響を追跡できる統一形式のADRとして記録・更新する。可逆的または自明な判断には使わない。"
-allowed-tools: Bash(python3 *scripts/oboro_config.py*)
+allowed-tools: Bash(python3 "${CLAUDE_PLUGIN_ROOT}/scripts/oboro_config.py" get destination.adr_dir)
 ---
 
 重要な設計判断の内容を統一形式のADRとして作成・更新する。ADR以外の成果物は扱わない。

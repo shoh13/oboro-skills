@@ -2,7 +2,7 @@
 name: setup-oboro
 description: "この端末での oboro の環境設定（org-roam のノートの置き場、capture テンプレートの正本、個人の ADR の置き場、kataribe の立ち絵の素材と成果物の置き場など）を調べ、ユーザーに確かめてから、リポジトリの外の設定ファイルに書く。秘密の値は書かない。「oboro の設定をして」「/setup-oboro」で使う。"
 disable-model-invocation: true
-allowed-tools: Bash(python3 *scripts/oboro_config.py*)
+allowed-tools: Bash(python3 "${CLAUDE_PLUGIN_ROOT}/scripts/oboro_config.py" check)
 ---
 
 # setup-oboro
