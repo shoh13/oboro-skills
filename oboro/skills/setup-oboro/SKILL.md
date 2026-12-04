@@ -2,15 +2,22 @@
 name: setup-oboro
 description: "この端末での oboro の環境設定（org-roam のノートの置き場、capture テンプレートの正本、個人の ADR の置き場、kataribe の立ち絵の素材と成果物の置き場など）を調べ、ユーザーに確かめてから、リポジトリの外の設定ファイルに書く。秘密の値は書かない。「oboro の設定をして」「/setup-oboro」で使う。"
 disable-model-invocation: true
+allowed-tools: Bash(python3 *oboro_config.py *)
 ---
 
 # setup-oboro
 
 oboro のスキルのうち、端末ごとに違う値を使うものは、この設定ファイルを読む。今は org-file-conventions が `[org]`、adr-recorder が `[destination]`、kataribe（動画とスライド）が `[kataribe]` を使う。
 
+## 今の設定
+
+起動時に次のスクリプトが走り、その出力がこの行の位置に入る。設定ファイルの状態（`状態: あり` か `なし`）、検査の結果、今の `[org]`・`[destination]`・`[kataribe]` の値（`~` は展開済み）。スクリプトは `${CLAUDE_PLUGIN_ROOT}/scripts/oboro_config.py`（検査と読み取りの共通の補助）。
+
+!`(python3 "${CLAUDE_PLUGIN_ROOT}/scripts/oboro_config.py" check; python3 "${CLAUDE_PLUGIN_ROOT}/scripts/oboro_config.py" show org; python3 "${CLAUDE_PLUGIN_ROOT}/scripts/oboro_config.py" show destination; python3 "${CLAUDE_PLUGIN_ROOT}/scripts/oboro_config.py" show kataribe) 2>&1 || true`
+
 ## 設定ファイル
 
-- **場所。** `~/.config/oboro/config.toml`。環境変数 `OBORO_CONFIG` があれば、そのパス。`printenv OBORO_CONFIG` をこのまま実行して確かめる（変数展開を含むコマンドは Claude Code が事前に検査できない）。`OBORO_CONFIG` は、別の場所に置くときや試験のときだけ使う。
+- **場所。** `~/.config/oboro/config.toml`。環境変数 `OBORO_CONFIG` があれば、そのパス。実際の場所は、上の「今の設定」の `状態` の行に出る。`OBORO_CONFIG` は、別の場所に置くときや試験のときだけ使う。
 - **形式。** TOML。キーは下の表のものだけ。パスと名前だけを書き、トークン、パスワード、API キーなどの秘密の値は書かない。`~` は読む側がホームに展開する。
 - **説明。** 各キーの直前の行に、表の「意味」と「使うスキル」を `# 意味。使うスキル: 名前` の形の TOML のコメントで書く。説明を値（`description` のキーなど）として持たないのは、読む側がキーの値を文字列として読めなくなり、表にないキーの確認にもかかるため。
 - **dotfiles での管理。** このファイルを dotfiles に置き、home-manager なら `xdg.configFile."oboro/config.toml".source` で置ける。
@@ -41,7 +48,7 @@ memo_dir = "~/repo/05_org/roam"
 
 ## 手順
 
-1. 設定ファイルのパスを確かめ、あれば読む。ある値は今の値として扱う。
+1. 上の「今の設定」で設定ファイルの状態と今の値を確かめる。ある値は今の値として扱う。`エラー` が出ていれば、その内容をユーザーに伝え、直すか作り直すかを決めてもらう。
 2. 足りない値を、この端末から調べる。推測で書かず、見つけた根拠（ファイルと行）を添えて候補にする。
    - `org.dir`：Emacs の設定（`config.org`、`config.el`、`init.el` など）の `org-roam-directory` と `org-directory`。
    - `org.capture_config`：`org-capture-templates` を定義しているファイル。
@@ -57,7 +64,7 @@ memo_dir = "~/repo/05_org/roam"
    - `kataribe.char_sources`：kataribe が `KATARIBE_CHAR_SOURCES`、なければ既定の `~/Documents/kataribe-assets` を使う。
    - `kataribe.output_dir`：kataribe が `--out`、なければ既定の `<project>/out` を使う。
 3. すべての値と根拠を表で示し、そのまま書くか、直すかを確かめる。
-4. 確かめた値だけで、ファイル全体を書き直す（何度実行しても同じ結果になる）。冒頭に「setup-oboro が書く。秘密の値は書かない。」とコメントを書き、書くキーの直前にだけ、表から作った説明のコメントを書く（書かないキーの説明は書かない）。コメントも毎回表から作り直すので、手で足したコメントは残らない。表にないキーは足さない。書いたら読み直し、TOML として読めることと、表にないキーがないことを確かめる。コメントは TOML の値にならないので、この確認には影響しない。
+4. 確かめた値だけで、ファイル全体を書き直す（何度実行しても同じ結果になる）。冒頭に「setup-oboro が書く。秘密の値は書かない。」とコメントを書き、書くキーの直前にだけ、表から作った説明のコメントを書く（書かないキーの説明は書かない）。コメントも毎回表から作り直すので、手で足したコメントは残らない。表にないキーは足さない。書いたら `python3 "${CLAUDE_PLUGIN_ROOT}/scripts/oboro_config.py" check` で確かめる。`検査: OK` が出れば、TOML として読め、表にないキーと型の違いがない（コメントは値にならないので影響しない）。エラーが出たら直して、もう一度 check する。
 5. 書いたパスと、次のセッションから使われることを伝える。dotfiles で管理するときの置き方も 1 行で示す。
 
 ## 禁止事項

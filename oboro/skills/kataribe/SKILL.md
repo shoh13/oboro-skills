@@ -2,6 +2,7 @@
 name: kataribe
 description: "台本（script.json）から、ずんだもん・四国めたんなど VOICEVOX のキャラクター2人の掛け合いの解説を作る。音声の実測長に同期した解説動画（単一HTML・mp4。立ち絵の表情・口パク・まばたきつき）と、地の文を本文に、キャラクターのコメントをテロップにした音声なしの PowerPoint（pptx）の2種類。"
 disable-model-invocation: true
+allowed-tools: Bash(echo *) Bash(uv run --frozen --project * kataribe assets*)
 ---
 # kataribe
 
@@ -16,11 +17,11 @@ disable-model-invocation: true
 
 ## 最初に行うこと（立ち絵素材の確認）
 
-スキルを起動するたび、プロジェクトのファイルを書く前に次を実行する（`<プラグインのルート>` は、この `SKILL.md` のあるディレクトリから上へたどって最初に `pyproject.toml` があるディレクトリ）。
+`<プラグインのルート>` は、この `SKILL.md` のあるディレクトリ（下の出力の 1 行目に実際のパスが出る）。参照ファイルの中ではこのパスは展開されないので、ここから同じパスを使う。
 
-```bash
-uv run --project <プラグインのルート> kataribe assets
-```
+起動するたび、プロジェクトのファイルを書く前に次が実行され、その出力がこの行に入る（1 行目はプラグインのルート、続けて `kataribe assets` の結果。失敗したら、その旨と手動の手順）。
+
+!`echo "<プラグインのルート> = ${CLAUDE_SKILL_DIR}"; uv run --frozen --project ${CLAUDE_SKILL_DIR} kataribe assets 2>&1 || echo "kataribe assets を実行できませんでした。build.md の「仮想環境の置き場所」の手順で同じコマンドを手動で実行し、その結果を使う"`
 
 5人それぞれの素材の状態（`キャッシュ済み` `zip あり` `自動取得可` `素材なし`）を1行ずつ出し、最後の行に出力先の既定（`出力先の既定: …`）を出す。ネットワークに接続せず、zip を展開せず、キャッシュに書き込まない。素材なしの話者がいても終了コードは0。状態の意味と取得手順は [references/characters.md](references/characters.md)。
 
