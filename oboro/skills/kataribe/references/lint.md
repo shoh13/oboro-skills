@@ -1,6 +1,6 @@
 # 検査の詳細（lint）
 
-SKILL.md の「検査する（lint）」の詳細な規則。
+SKILL.md の「検査の入口（lint・verify）」の詳細な規則。
 
 
 ```bash
