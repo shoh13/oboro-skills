@@ -2,7 +2,7 @@ import json
 from pathlib import Path
 
 from kataribe.project import Project
-from kataribe.voices import VOICES, terms_links
+from kataribe.voices import video_credits, video_terms_links
 
 EXTRAS_DIR = "extras"
 
@@ -23,10 +23,10 @@ def render_vtt(timeline: dict) -> str:
 
 
 def render_terms(project: Project) -> str:
-    links = "\n".join(f"- {label}: {url}" for label, url in terms_links(project.voices))
+    links = "\n".join(f"- {label}: {url}" for label, url in video_terms_links(project.voices))
     return (
         f"このファイルは、音声（audio.wav）と、そこから作る動画に必ず添えてください。\n\n"
-        f"クレジット: {'、'.join(VOICES[voice] for voice in project.voices)}\n\n"
+        f"クレジット: {'、'.join(video_credits(project.voices))}\n\n"
         f"利用条件（公開・共有の前に、最新の内容を確認してください）:\n{links}\n"
     )
 
@@ -35,7 +35,8 @@ def extras_timeline(project: Project, timeline: dict) -> dict:
     return {
         **timeline,
         "title": project.title,
-        "credit": [VOICES[voice] for voice in project.voices],
+        "credit": video_credits(project.voices),
+        "terms": [{"title": title, "url": url} for title, url in video_terms_links(project.voices)],
         "sources": [{"title": source.title, "url": source.url} for source in project.sources],
     }
 

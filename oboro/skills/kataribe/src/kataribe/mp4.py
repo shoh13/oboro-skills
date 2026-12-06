@@ -32,16 +32,17 @@ html, body { margin: 0; overflow: hidden; }
 
 CREDIT_PAGE = """<!doctype html>
 <html lang="ja"><head><meta charset="utf-8"><style>
-html, body {{ margin: 0; width: 1280px; height: 720px; background: #17181a; color: #ececec; font-family: system-ui, "Hiragino Sans", "Noto Sans JP", sans-serif; }}
-main {{ box-sizing: border-box; height: 720px; padding: 72px 96px; display: flex; flex-direction: column; justify-content: center; gap: 28px; }}
-h1 {{ margin: 0; font-size: 44px; }}
-h2 {{ margin: 0 0 8px; font-size: 24px; color: #9a9a9a; }}
-p, li {{ margin: 0; font-size: 32px; line-height: 1.5; overflow-wrap: anywhere; }}
-ul {{ margin: 0; padding-left: 1.2em; }}
-small {{ display: block; font-size: 22px; color: #9a9a9a; }}
+html, body {{ margin: 0; width: 1280px; height: 720px; overflow: hidden; background: #17181a; color: #ececec; font-family: system-ui, "Hiragino Sans", "Noto Sans JP", sans-serif; }}
+main {{ box-sizing: border-box; width: 1280px; min-height: 720px; padding: 40px 72px; display: flex; flex-direction: column; justify-content: center; gap: 16px; }}
+h1 {{ margin: 0; font-size: 34px; }}
+h2 {{ margin: 0 0 6px; font-size: 18px; color: #9a9a9a; }}
+p, li {{ margin: 0; font-size: 20px; line-height: 1.35; overflow-wrap: anywhere; }}
+ul {{ margin: 0; padding-left: 1.2em; display: flex; flex-direction: column; gap: 4px; }}
+small {{ display: block; font-size: 14px; color: #9a9a9a; line-height: 1.3; }}
 </style></head><body><main>
 <h1>{title}</h1>
 <section><h2>クレジット</h2>{credit}</section>
+{terms}
 {sources}
 </main></body></html>"""
 
@@ -69,6 +70,12 @@ def frame_times(duration: float, fps: int) -> list[float]:
 
 
 def render_credit_page(timeline: dict) -> str:
+    terms = ""
+    if timeline.get("terms"):
+        items = "".join(
+            f"<li>{html.escape(t['title'])}<small>{html.escape(t['url'])}</small></li>" for t in timeline["terms"]
+        )
+        terms = f"<section><h2>利用条件</h2><ul>{items}</ul></section>"
     sources = ""
     if timeline["sources"]:
         items = "".join(
@@ -79,7 +86,23 @@ def render_credit_page(timeline: dict) -> str:
     if isinstance(credits, str):  # T18 より前の build --extras の timeline.json は文字列
         credits = [credits]
     credit = "".join(f"<p>{html.escape(c)}</p>" for c in credits)
-    return CREDIT_PAGE.format(title=html.escape(timeline["title"]), credit=credit, sources=sources)
+    return CREDIT_PAGE.format(title=html.escape(timeline["title"]), credit=credit, terms=terms, sources=sources)
+
+
+def fit_credit_page(page) -> None:
+    """クレジット画面が 1280x720 を超える場合、上下が切れないよう [0, 720] に収まる倍率へ自動縮小する。"""
+    page.evaluate(
+        f"""() => {{
+            const main = document.querySelector('main');
+            if (!main) return;
+            const height = Math.max(main.scrollHeight, main.getBoundingClientRect().height);
+            if (height > {BASE_HEIGHT}) {{
+                const scale = (({BASE_HEIGHT} - 2) / height);
+                main.style.transformOrigin = 'top center';
+                main.style.transform = `scale(${{scale}})`;
+            }}
+        }}"""
+    )
 
 
 def _read_extras(root: Path, out: Path | None = None) -> tuple[Path, dict]:
@@ -143,6 +166,7 @@ def make_mp4(root: Path, size: str = DEFAULT_SIZE, fps: int = DEFAULT_FPS, out: 
             page.add_style_tag(content=FREEZE_CSS)
             credit_page = context.new_page()
             credit_page.set_content(render_credit_page(timeline))
+            fit_credit_page(credit_page)
             credit_png = work / "credit.png"
             credit_page.screenshot(path=str(credit_png))
             output = work / "video.mp4"

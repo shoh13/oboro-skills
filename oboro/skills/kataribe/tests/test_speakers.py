@@ -54,12 +54,19 @@ def test_掛け合いでは_概要欄と利用条件と副産物のクレジッ�
 
     assert result.returncode == 0, result.stderr
     timeline = json.loads((project / "out" / "extras" / "timeline.json").read_text(encoding="utf-8"))
-    assert timeline["credit"] == ["VOICEVOX:四国めたん", "VOICEVOX:ずんだもん"]
+    assert timeline["credit"] == [
+        "VOICEVOX:四国めたん",
+        "VOICEVOX:ずんだもん",
+        "立ち絵: テスト（四国めたん）",
+        "立ち絵: テスト（ずんだもん）",
+    ]
     terms = (project / "out" / "extras" / "TERMS.txt").read_text(encoding="utf-8")
     assert "VOICEVOX:四国めたん" in terms and "VOICEVOX:ずんだもん" in terms
+    assert "立ち絵: テスト（四国めたん）" in terms and "立ち絵: テスト（ずんだもん）" in terms
     html = (project / "out" / "video.html").read_text(encoding="utf-8")
     credits = html.split('data-about="credits"', 1)[1].split("</section>", 1)[0]
     assert credits.index("VOICEVOX:四国めたん") < credits.index("VOICEVOX:ずんだもん")
+    assert credits.index("立ち絵: テスト（四国めたん）") < credits.index("立ち絵: テスト（ずんだもん）")
 
 
 def test_mp4のクレジット画面は_使った声を1行ずつ出し_以前の文字列のcreditも1行で出す():
@@ -76,7 +83,7 @@ def test_声が1つだけでも_timelineのcreditは配列になる(project):
     assert run_build(project, args=["--extras"]).returncode == 0
 
     timeline = json.loads((project / "out" / "extras" / "timeline.json").read_text(encoding="utf-8"))
-    assert timeline["credit"] == ["VOICEVOX:ずんだもん"]
+    assert timeline["credit"] == ["VOICEVOX:ずんだもん", "立ち絵: テスト（ずんだもん）"]
 
 
 FAILING = [

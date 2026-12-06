@@ -20,7 +20,7 @@
 | --- | --- |
 | 共通 | [uv](https://docs.astral.sh/uv/)（Python 3.11 以上を使う） |
 | 音声の合成（`build`） | Docker。VOICEVOX のエンジンを Docker で起動する（初回はイメージを取得する） |
-| 立ち絵の素材（`build`） | ずんだもん・四国めたんは、初回だけネットワーク（配布元から取得してキャッシュする）。春日部つむぎ・雨晴はう・あんこもんは、初回だけ素材の zip を `~/Documents/kataribe-assets` に置く（下の「立ち絵の素材」）。状態は `kataribe assets` で確かめられる |
+| 立ち絵の素材（`build`・`slides`） | 全5話者とも、利用者が公式配布元から入手し、成果物の保存場所（`kataribe.output_dir`、既定 `~/Movies/kataribe`）の `assets/`（または直下）に ZIP か展開済み PSD を置く（下の「立ち絵の素材」）。状態は `kataribe assets` で確かめられる |
 | スクリーンショット・再生検証・配置の検査・MP4（`shoot`・`verify`・`layout`・`mp4`） | Google Chrome。単一HTMLの音声は AAC なので、AAC を再生できない Playwright の Chromium では止まる |
 
 依存パッケージの初回の取得には `pypi.org` と `files.pythonhosted.org` への接続が要ります。`assets` はネットワークも Docker もブラウザも使いません。
@@ -106,7 +106,7 @@ uv run --project <プラグイン> kataribe <コマンド> <project>
 | --- | --- |
 | `build <project>` | 音声を合成して `out/video.html` と `out/transcript.md` を作る。行ごとの音声はキャッシュ（`~/.cache/kataribe/tts`）にあれば合成しない。`--extras` を付けると副産物も作る。`--no-cache` でキャッシュを使わない |
 | `lint <project> [--slides]` | 台本と画面を検査する。音声は合成しない。`--slides` はスライドの台本として検査する |
-| `assets` | 話者ごとの立ち絵素材の状態（`キャッシュ済み`・`zip あり`・`自動取得可`・`素材なし`）と、`--out` を付けないときの出力先を表示する。ネットワークに接続せず、zip の展開もキャッシュへの書き込みもしない |
+| `assets` | 話者ごとの立ち絵素材の状態（`キャッシュ済み`・`zip あり`・`PSD あり`・`素材なし`）と、`--out` を付けないときの出力先を表示する。ネットワークに接続せず、zip の展開もキャッシュへの書き込みもしない |
 | `readings <project>` | 合成に渡す文の読みと、置き換えた `readings.json` の項目と、音声クエリから計算した音声の長さを、行ごとに台本の表示文と並べて表示し、字幕の表示速度の超過（7.5 字/秒）を警告する。VOICEVOX の音声クエリを使い、音声は作らない（Docker が要る）。`scenes.html` はなくてよい。読みが正しいことは保証しない（手順は [読みと字幕の速度](references/readings.md) の「読みを確かめる」） |
 | `slides <project>` | 地の文とコメントで進む PowerPoint のスライド `out/slides.pptx` を作る。音声は合成しない |
 | `shoot <project> [--at start\|mid\|end\|full\|changes]` | 各シーンのスクリーンショットを `out/frames/` に撮る（先に `build`）。`full` は要素が消える直前の行と最後の行を、`changes` は見た目が変わる行をすべて撮る |
@@ -159,37 +159,40 @@ open <出力先>/slides.pptx  # 出力先は slides が標準エラーに出す�
 | `KATARIBE_VOICEVOX_URL` | Docker を使わず、起動済みの VOICEVOX エンジンの URL（例: `http://127.0.0.1:50021`）を使う |
 | `KATARIBE_FFMPEG` | ffmpeg の実行ファイルを差し替える |
 | `KATARIBE_CHAR_CACHE` | 立ち絵素材のキャッシュの場所を差し替える（既定は `~/.cache/kataribe/characters`） |
-| `KATARIBE_CHAR_SOURCES` | 立ち絵素材の zip の置き場所を差し替える。oboro の設定ファイル（`~/.config/oboro/config.toml`。setup-oboro が書く）の `kataribe.char_sources` より優先する。どちらもなければ `~/Documents/kataribe-assets` |
+| `KATARIBE_CHAR_SOURCES` | 立ち絵素材の置き場所を差し替える。優先順は `KATARIBE_CHAR_SOURCES` > oboro の設定ファイル（`~/.config/oboro/config.toml`）の `kataribe.char_sources`（互換用の任意上書き） > `kataribe.output_dir`（`assets/` と直下） > 既定 `~/Movies/kataribe`（`assets/` と直下） |
 | `KATARIBE_SLIDES_FONT` | スライドのフォントを差し替える（既定は Google スライドで使える `Noto Sans JP`） |
 | `KATARIBE_CHAR_DEFS` | 立ち絵の定義のディレクトリを差し替える（開発・テスト用） |
 
 ## 利用条件
 
-音声を配るときは、`out/extras/TERMS.txt`（`build --extras` で作られる）を必ず添えてください。声のクレジットと、次の利用規約へのリンクを載せています。キャラクターの規約は、使った声のぶんだけ載せます。
+音声を配るときは、`out/extras/TERMS.txt`（`build --extras` で作られる）を必ず添えてください。`video.html`・`TERMS.txt`・`mp4` には使った声と立ち絵のクレジットおよび利用規約リンクを、`slides.pptx` には立ち絵のクレジットおよび利用規約リンクを出力します。キャラクターの規約は、使った話者のぶんだけ載せます。
 
-- VOICEVOX ソフトウェア利用規約
-- 東北ずん子・ずんだもんプロジェクト 音源利用規約（ずんだもん・四国めたん・あんこもん）
-- VOICEVOX「春日部つむぎ」利用規約（春日部つむぎ）
-- 雨晴はう 公式サイト（雨晴はう）
+- VOICEVOX ソフトウェア利用規約（`https://voicevox.hiroshiba.jp/term/`）
+- 東北ずん子・ずんだもんプロジェクト 音源利用規約・キャラクターガイドライン（ずんだもん・四国めたん・あんこもん）
+- VOICEVOX「春日部つむぎ」利用規約・春日部つむぎ公式立ち絵素材の利用のルール（春日部つむぎ: `https://tsumugi-official.studio.site/rule`）
+- 雨晴はう 利用規約（雨晴はう: `https://amehau.com/rules/amehare-hau-rule`）
 
 ### 立ち絵の素材
 
-| 話者 | 素材 | 取り方 |
-| --- | --- | --- |
-| ずんだもん・四国めたん | 坂本アヒル氏の立ち絵素材 | `build` が配布元から取得し、置き場所にも保存する |
-| 春日部つむぎ | 春日部つむぎ公式立ち絵素材 v2.0（春日部つくし氏） | [公式サイト](https://tsukushinyoki10.wixsite.com/ktsumugiofficial)から `春日部つむぎ立ち絵_公式_v2.0.zip` を落とす |
-| 雨晴はう | 雨晴はう公式立ち絵 v2.0 | [公式サイト](https://amehau.com/)の案内から `雨晴はう_公式立ち絵_v2.0.zip` を落とす |
-| あんこもん | 坂本アヒル氏のあんこもん立ち絵素材 | [配布元](https://uu.getuploader.com/s_ahiru/download/71)から `あんこもん立ち絵素材.zip` を落とす（パスワードは作者の告知を見る） |
+立ち絵素材は自動取得しません。利用者が公式配布案内ページから自分でダウンロードし、配置してください。
 
-手元に落とす素材は、zip の名前のまま `~/Documents/kataribe-assets`（`KATARIBE_CHAR_SOURCES` か、oboro の設定ファイルの `kataribe.char_sources` で変えられる）に置きます。`build` は、MD5 で同じ版かを確かめてから使い、キャッシュに写します。置き場所に MD5 の一致する zip があれば、自動で取得する話者でもネットワークに接続しません。一度キャッシュに入れば、zip は消して構いません。
+| 話者 | 素材 | 公式配布案内・ファイル名 | 規約 |
+| --- | --- | --- | --- |
+| ずんだもん | 坂本アヒル氏の立ち絵素材 V3.2 | [ニコニコ静画（配布案内）](https://seiga.nicovideo.jp/seiga/im11206626)（`ずんだもん立ち絵素材V3.2.zip` / `ずんだもん立ち絵素材V3.2_基本版.psd`） | [キャラクターガイドライン](https://zunko.jp/guideline.html) |
+| 四国めたん | 坂本アヒル氏の立ち絵素材 2.1 | [ニコニコ静画（配布案内）](https://seiga.nicovideo.jp/seiga/im10791276)（`四国めたん立ち絵素材2.1.zip` / `四国めたん立ち絵素材2.1.psd`） | [キャラクターガイドライン](https://zunko.jp/guideline.html) |
+| 春日部つむぎ | 春日部つむぎ公式立ち絵素材 v2.0（春日部つくし氏） | [公式サイト](https://tsumugi-official.studio.site/)（`春日部つむぎ立ち絵_公式_v2.0.zip` / `春日部つむぎ立ち絵_公式_v2.0.psd`） | [利用規約](https://tsumugi-official.studio.site/rule) |
+| 雨晴はう | 雨晴はう公式立ち絵 v2.0 | [公式サイト](https://amehau.com/)（`雨晴はう_公式立ち絵_v2.0.zip` / `雨晴はう_公式立ち絵_v2.0.psd`） | [利用規約](https://amehau.com/rules/amehare-hau-rule) |
+| あんこもん | 坂本アヒル氏のあんこもん立ち絵素材 | [ニコニコ静画（配布案内）](https://seiga.nicovideo.jp/seiga/im11729549)（`あんこもん立ち絵素材.zip` / `あんこもん立ち絵素材.psd`） | [キャラクターガイドライン](https://zunko.jp/guideline.html) |
 
-話者ごとの状態（`キャッシュ済み`・`zip あり`・`自動取得可`・`素材なし`）は、次で確かめられます。ネットワークに接続せず、zip の展開もキャッシュへの書き込みもしません。
+入手した素材は、成果物の保存場所（`kataribe.output_dir`、未設定時は `~/Movies/kataribe`）の `assets/` に ZIP のまま置きます（成果物フォルダ `<プロジェクト名>-<8文字>` と衝突しません）。`<ルート>` 直下に置いた ZIP や、Safari 等で展開済みの PSD（`<ルート>/assets/`・その1階層下・`<ルート>` 直下および成果物フォルダ以外の1階層下）も自動認識します。ZIP が見つかる場合は MD5 で同じ版かを確かめて優先読み込みします。ZIP のまま配置するのが確実です（Shift-JIS/CP932 名を含む ZIP は CLI 展開で文字化けしうるため、展開する場合は Finder / アーカイブユーティリティを使用してください）。置き場所は `KATARIBE_CHAR_SOURCES` または `kataribe.char_sources`（互換用の任意上書き）でも差し替えられます。一度キャッシュに入れば、配置した素材は消して構いません。
+
+話者ごとの状態（`キャッシュ済み`・`zip あり`・`PSD あり`・`素材なし`）は、次で確かめられます。ネットワークに接続せず、zip の展開もキャッシュへの書き込みもしません。
 
 ```sh
 uv run kataribe assets
 ```
 
-`build` は素材をリポジトリの外のキャッシュに置きます。素材の再配布は許されていないので、素材と書き出した画像は git にもスキルの配布物にも共有用の zip にも入れません。立ち絵を含む動画の利用は、非商用に限ります（[東北ずん子・ずんだもんプロジェクト キャラクターガイドライン](https://zunko.jp/guideline.html)、春日部つむぎ・雨晴はうは各素材の利用規約）。
+`build` と `slides` は素材をリポジトリの外のキャッシュに置き、生成物（`video.html` / `slides.pptx`）へ立ち絵由来の PNG 画像を埋め込みます。素材の再配布は許されていないので、素材と書き出した画像は git にもスキルの配布物にも共有用の zip にも入れず、生成物を外部へ共有・公開する際は各素材の規約に反しないか確認してください。特に春日部つむぎ公式立ち絵 v2.0 は動画以外の営利目的利用が禁止されているため、同立ち絵を含む `slides.pptx` の営利利用はできません。立ち絵を含む成果物の利用は各素材・キャラクターの利用規約に従ってください（[東北ずん子・ずんだもんプロジェクト キャラクターガイドライン](https://zunko.jp/guideline.html)、[春日部つむぎ利用規約](https://tsumugi-official.studio.site/rule)、[雨晴はう利用規約](https://amehau.com/rules/amehare-hau-rule)）。
 
 ## 開発
 

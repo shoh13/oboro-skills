@@ -1,10 +1,14 @@
-"""テスト用の立ち絵素材。ASCII 名のレイヤーを持つ小さな PSD を zip にし、file:// から取得する定義を書く。"""
+"""テスト用の立ち絵素材。ASCII 名のレイヤーを持つ小さな PSD を zip にし、ローカル配置から読む定義を書く。"""
 import hashlib
 import json
 import zipfile
 from pathlib import Path
 
 PSD_NAME = "fake.psd"
+ZIP_NAME = "fake-art.zip"
+ART_PAGE = "https://example.com/art"
+ART_TERMS_TITLE = "テスト立ち絵規約"
+ART_TERMS_URL = "https://example.com/art-terms"
 SPEAKERS = {"ずんだもん": "fake-zundamon", "四国めたん": "fake-metan", "春日部つむぎ": "fake-tsumugi", "雨晴はう": "fake-hau", "あんこもん": "fake-ankomon"}
 FACES = {
     "normal": {
@@ -70,7 +74,14 @@ def write_definitions(directory: Path, archive: Path, **overrides) -> Path:
             "speaker": speaker,
             "side": "right" if speaker == "ずんだもん" else "left",
             "facing": "left",
-            "source": {"url": archive.as_uri(), "md5": md5_of(archive), "psd": PSD_NAME},
+            "source": {
+                "page": ART_PAGE,
+                "file": archive.name,
+                "md5": md5_of(archive),
+                "psd": PSD_NAME,
+                "credit": f"立ち絵: テスト（{speaker}）",
+                "terms": [{"title": ART_TERMS_TITLE, "url": ART_TERMS_URL}],
+            },
             "scale": 0.5,
             "base": ["!body"],
             "faces": FACES,
@@ -86,6 +97,7 @@ def write_definitions(directory: Path, archive: Path, **overrides) -> Path:
 
 def fake_art_env(root: Path, **overrides) -> dict[str, str]:
     """素材の zip、定義、キャッシュを root の下に作り、build に渡す環境変数を返す。"""
-    archive = make_zip(root / "source")
+    assets = root / "assets"
+    archive = make_zip(assets)
     definitions = write_definitions(root / "definitions", archive, **overrides)
-    return {"KATARIBE_CHAR_DEFS": str(definitions), "KATARIBE_CHAR_CACHE": str(root / "cache"), "KATARIBE_CHAR_SOURCES": str(root / "assets")}
+    return {"KATARIBE_CHAR_DEFS": str(definitions), "KATARIBE_CHAR_CACHE": str(root / "cache"), "KATARIBE_CHAR_SOURCES": str(assets)}

@@ -1,7 +1,7 @@
 """立ち絵（仕様 R16）。
 
-定義を読み、素材を取得・検証してリポジトリの外にキャッシュし、台本で使う表情のレイヤーを
-単一HTMLに埋め込むデータ（cast）にする。重ねて表示するのはプレーヤー（T22）。
+定義を読み、利用者が手動で配置した素材（ZIP または展開済み PSD）を検証してリポジトリの外にキャッシュし、
+台本で使う表情のレイヤーを単一HTMLに埋め込むデータ（cast）にする。重ねて表示するのはプレーヤー（T22）。
 素材と書き出した画像は、作者が再配布を許していないので、git にも共有用の zip にも入れない。
 
 定義の形と、レイヤーの選び方の規則（PSDTool の「!」「*」）は、yes（yuya-takeyama/agent-plugins、MIT）の
@@ -9,20 +9,13 @@ characters/*.json に合わせている。
 """
 
 import base64
-import contextlib
 import hashlib
-import html
-import http.cookiejar
 import json
 import math
 import os
 import re
 import shutil
-import sys
 import tempfile
-import urllib.error
-import urllib.parse
-import urllib.request
 import zipfile
 from pathlib import Path
 from typing import Any
@@ -33,6 +26,8 @@ from kataribe.project import Project
 
 DEFAULT_FACE = "normal"
 MOUTH_STEPS = 3
+_ARTIFACT_DIR_RE = re.compile(r".+-[0-9a-f]{8}$")
+_ARTIFACT_MARKERS = ("video.html", "slides.pptx", "transcript.md")
 
 
 class ArtError(Exception):
@@ -44,18 +39,53 @@ def cache_root() -> Path:
     return Path(configured) if configured else Path.home() / ".cache" / "kataribe" / "characters"
 
 
-def sources_root() -> Path:
-    """素材の zip の置き場所。使う人が落とした zip をここで探し、自動で取得した zip もここに残す。
+def default_output_root() -> Path:
+    return Path.home() / "Movies" / "kataribe"
 
-    環境変数 KATARIBE_CHAR_SOURCES、oboro の設定ファイルの kataribe.char_sources、既定の ~/Documents/kataribe-assets の順に決める。
+
+def _source_roots_with_origin() -> tuple[Path, Path, str]:
+    """(案内・優先探索ディレクトリ, /kataribe ベースディレクトリ, 設定元) を返す。
+
+    優先順: 環境変数 KATARIBE_CHAR_SOURCES、oboro の設定ファイルの kataribe.char_sources（既存互換の任意上書き）、
+    kataribe.output_dir、既定の ~/Movies/kataribe。
+    kataribe.output_dir または既定を使うときは、成果物フォルダ（<project>-<8文字>）と衝突しない <ルート>/assets を
+    案内先としつつ、<ルート> 直下も自動認識する。
     """
     configured = os.environ.get("KATARIBE_CHAR_SOURCES")
     if configured:
-        return Path(configured)
-    return kataribe_path("char_sources") or Path.home() / "Documents" / "kataribe-assets"
+        path = Path(configured).expanduser()
+        return path, path, "env"
+    override = kataribe_path("char_sources")
+    if override is not None:
+        return override, override, "char_sources"
+    output_root = kataribe_path("output_dir")
+    if output_root is not None:
+        return output_root / "assets", output_root, "output_dir"
+    base = default_output_root()
+    return base / "assets", base, "default"
 
 
-# ---------- 取得・検証 ----------
+def _source_roots() -> tuple[Path, Path]:
+    guide, base, _ = _source_roots_with_origin()
+    return guide, base
+
+
+def _source_change_hint(origin: str) -> str:
+    if origin == "env":
+        return "現在の置き場所は環境変数 KATARIBE_CHAR_SOURCES で指定されています"
+    if origin == "char_sources":
+        return "現在の置き場所は oboro の設定ファイルの kataribe.char_sources で指定されています（環境変数 KATARIBE_CHAR_SOURCES でも上書きできます）"
+    if origin == "output_dir":
+        return "現在の置き場所は oboro の設定ファイルの kataribe.output_dir から決まっています（変更は kataribe.output_dir または環境変数 KATARIBE_CHAR_SOURCES）"
+    return "置き場所は oboro の設定ファイルの kataribe.output_dir、または環境変数 KATARIBE_CHAR_SOURCES で変えられます"
+
+
+def sources_root() -> Path:
+    """立ち絵素材の既定の置き場所（案内先）。"""
+    return _source_roots()[0]
+
+
+# ---------- 探索・検証 ----------
 
 
 def _md5(path: Path) -> str:
@@ -66,100 +96,123 @@ def _md5(path: Path) -> str:
     return digest.hexdigest()
 
 
-def _download_getuploader(url: str, password: str, dest: Path) -> None:
-    """getuploader は、Cookie を受け取り、パスワードとトークンを順に POST して初めてファイルの URL を返す。"""
-    opener = urllib.request.build_opener(urllib.request.HTTPCookieProcessor(http.cookiejar.CookieJar()))
-    opener.addheaders = [("User-Agent", "kataribe")]
-
-    def post(fields: dict[str, str]) -> str:
-        request = urllib.request.Request(url, data=urllib.parse.urlencode(fields).encode(), headers={"Referer": url})
-        with opener.open(request, timeout=60) as response:
-            return response.read().decode("utf-8", "replace")
-
-    with opener.open(url, timeout=60) as response:
-        response.read()
-    page = post({"password": password, "yes": "認証"})
-    token = re.search(r'name="token"\s+value="([^"]+)"', page)
-    if not token:
-        raise ArtError(f"立ち絵素材を取得できません（パスワードが通りません）: {url}")
-    page = post({"token": token.group(1), "yes": "ダウンロード"})
-    link = re.search(r'https://downloadx\.getuploader\.com/[^"\'<\s]+', page)
-    if not link:
-        raise ArtError(f"立ち絵素材を取得できません（ダウンロード先が見つかりません）: {url}")
-    request = urllib.request.Request(html.unescape(link.group(0)), headers={"Referer": url})
-    with opener.open(request, timeout=600) as response, dest.open("wb") as f:
-        shutil.copyfileobj(response, f)
+def _is_artifact_dir(path: Path) -> bool:
+    if _ARTIFACT_DIR_RE.fullmatch(path.name):
+        return True
+    return any((path / marker).is_file() for marker in _ARTIFACT_MARKERS)
 
 
-def _download(source: dict, dest: Path) -> None:
-    if "url" not in source:
-        # 配布元がログインやパスワードを求めるので、使う人が落とした zip を使う（MD5 は呼び出し元で確かめる）
-        local = sources_root() / source["file"]
-        if not local.is_file():
-            raise ArtError(f"立ち絵素材を自動では取得できません。{_how_to_get(source)}（置き場所は KATARIBE_CHAR_SOURCES か、oboro の設定ファイルの kataribe.char_sources で変えられます）")
-        try:
-            shutil.copyfile(local, dest)
-        except OSError as e:
-            raise ArtError(f"立ち絵素材を読めません: {local}（{e}）") from None
-        return
-    url = source["url"]
+def _zip_dirs() -> list[Path]:
+    guide, base = _source_roots()
+    if guide == base:
+        dirs = [guide]
+        nested = guide / "assets"
+        if nested.is_dir():
+            dirs.append(nested)
+        return dirs
+    return [guide, base]
+
+
+def _zip_candidates(source: dict) -> list[Path]:
+    if "file" not in source:
+        return []
+    return [directory / source["file"] for directory in _zip_dirs()]
+
+
+def _subdirs(directory: Path, *, skip_names: set[str] = frozenset(), skip_artifacts: bool = False) -> list[Path]:
     try:
-        if url.startswith("file://"):
-            shutil.copyfile(urllib.request.url2pathname(urllib.parse.urlsplit(url).path), dest)
-        else:
-            _download_getuploader(url, source.get("password", ""), dest)
-    except (OSError, urllib.error.URLError) as e:
-        raise ArtError(f"立ち絵素材を取得できません: {url}（{e}）") from None
+        entries = sorted(directory.iterdir(), key=lambda p: p.name)
+    except OSError:
+        return []
+    result = []
+    for entry in entries:
+        if entry.name.startswith(".") or entry.name in skip_names:
+            continue
+        try:
+            if not entry.is_dir():
+                continue
+        except OSError:
+            continue
+        if skip_artifacts and _is_artifact_dir(entry):
+            continue
+        result.append(entry)
+    return result
 
 
 def _how_to_get(source: dict) -> str:
-    return f"{source['page']} から「{source['file']}」を落として、{sources_root()} に置いてください"
+    return f"{source['page']} から「{source['file']}」を入手して、{sources_root()} に置いてください（展開済みの「{source['psd']}」でも可）"
 
 
 def _local_zip(source: dict) -> Path | None:
     """素材の置き場所にある、定義の file の名前で MD5 が一致する zip。"""
-    if "file" not in source:
+    for path in _zip_candidates(source):
+        try:
+            if path.is_file() and _md5(path) == source["md5"]:
+                return path
+        except OSError:
+            continue
+    return None
+
+
+def _mismatched_zip(source: dict) -> tuple[Path, str] | None:
+    """定義の file の名前で存在するが MD5 が一致しない最初の zip。"""
+    for path in _zip_candidates(source):
+        try:
+            if path.is_file():
+                got = _md5(path)
+                if got != source["md5"]:
+                    return path, got
+        except OSError:
+            continue
+    return None
+
+
+def _local_psd(source: dict) -> Path | None:
+    """展開済み PSD（source["psd"] のファイル名一致）を探索する。
+
+    <案内先> 直下・その1階層下、および <ルート> 直下・その1階層下（成果物フォルダと案内先は除外）を見る。
+    """
+    psd_name = source.get("psd")
+    if not psd_name:
         return None
-    path = sources_root() / source["file"]
-    try:
-        return path if path.is_file() and _md5(path) == source["md5"] else None
-    except OSError:
-        return None
+    guide, base = _source_roots()
+    candidates: list[Path] = [guide / psd_name]
+    for sub in _subdirs(guide):
+        candidates.append(sub / psd_name)
+        if guide == base and sub.name == "assets":
+            for nested in _subdirs(sub):
+                candidates.append(nested / psd_name)
+    if base != guide:
+        candidates.append(base / psd_name)
+        for sub in _subdirs(base, skip_names={guide.name}, skip_artifacts=True):
+            candidates.append(sub / psd_name)
+    for path in candidates:
+        try:
+            if path.is_file():
+                return path
+        except OSError:
+            continue
+    return None
 
 
-def _keep_in_sources(source: dict, archive: Path) -> None:
-    """自動で取得した zip を素材の置き場所にも残す。残せなくても、キャッシュがあるので build は止めない。"""
-    if "file" not in source:
-        return
-    dest = sources_root() / source["file"]
-    if dest.exists():  # MD5 が一致すれば取得していない。一致しないファイルは、使う人のものなので上書きしない
-        print(f"警告: {dest} は MD5 が定義と一致しないので、上書きせず残します", file=sys.stderr)
-        return
-    temporary = dest.with_name(f".{dest.name}.tmp")
-    try:
-        dest.parent.mkdir(parents=True, exist_ok=True)
-        shutil.copyfile(archive, temporary)
-        os.replace(temporary, dest)
-    except OSError as e:
-        print(f"警告: 取得した立ち絵素材を {dest} に保存できません（{e}）", file=sys.stderr)
-        with contextlib.suppress(OSError):
-            temporary.unlink(missing_ok=True)
+def _obtain_source(definition: dict) -> tuple[Path | None, Path | None]:
+    """利用可能な素材を返す。(zip_path, None) または (None, psd_path)。なければ ArtError。
 
-
-def _obtain(definition: dict, work: Path) -> Path:
-    """MD5 の一致する zip を返す。素材の置き場所にあれば、自動で取得できる話者でもネットワークに接続しない。"""
+    ZIP が見つかる場合は MD5 検証付きで優先読み込みする。
+    """
     source = definition["source"]
-    local = _local_zip(source)
-    if local is not None:
-        return local
-    archive = work / "source.zip"
-    _download(source, archive)
-    got = _md5(archive)
-    if got != source["md5"]:
+    local_zip = _local_zip(source)
+    if local_zip is not None:
+        return local_zip, None
+    local_psd = _local_psd(source)
+    if local_psd is not None:
+        return None, local_psd
+    mismatched = _mismatched_zip(source)
+    if mismatched is not None:
+        _, got = mismatched
         raise ArtError(f"立ち絵素材の MD5 が一致しません（{definition['id']}）: {got}、期待は {source['md5']}")
-    if "url" in source:
-        _keep_in_sources(source, archive)
-    return archive
+    _, _, origin = _source_roots_with_origin()
+    raise ArtError(f"立ち絵素材が見つかりません。{_how_to_get(source)}（{_source_change_hint(origin)}）")
 
 
 def _member_name(info: zipfile.ZipInfo) -> str:
@@ -266,11 +319,21 @@ def _prepare(definition: dict) -> tuple[Path, dict]:
     cache_root().mkdir(parents=True, exist_ok=True)
     work = Path(tempfile.mkdtemp(prefix=f".{definition['id']}-", dir=cache_root()))
     try:
-        archive = directory / "source.zip"
-        if not (archive.exists() and _md5(archive) == source["md5"]):
-            archive = _obtain(definition, work)
-        psd = work / "source.psd"
-        _extract_psd(archive, source["psd"], psd)
+        cached_zip = directory / "source.zip"
+        archive: Path | None = None
+        psd: Path
+        if cached_zip.exists() and _md5(cached_zip) == source["md5"]:
+            archive = cached_zip
+            psd = work / "source.psd"
+            _extract_psd(archive, source["psd"], psd)
+        else:
+            archive, local_psd = _obtain_source(definition)
+            if archive is not None:
+                psd = work / "source.psd"
+                _extract_psd(archive, source["psd"], psd)
+            else:
+                assert local_psd is not None
+                psd = local_psd
         staged = work / "staged"
         try:
             layers = _export_layers(psd, definition["scale"], staged)
@@ -278,7 +341,8 @@ def _prepare(definition: dict) -> tuple[Path, dict]:
             raise
         except Exception as e:  # psd-tools と Pillow の読み込み・書き出しの失敗
             raise ArtError(f"立ち絵素材のレイヤーを書き出せません（{definition['id']}）: {e}") from None
-        shutil.copyfile(archive, staged / "source.zip")  # 書き出しの規則が変わったとき、取得し直さずに済む
+        if archive is not None:
+            shutil.copyfile(archive, staged / "source.zip")  # 書き出しの規則が変わったとき、元ファイルを探し直さずに済む
         manifest = {**key, "layers": layers}
         (staged / "manifest.json").write_text(json.dumps(manifest, ensure_ascii=False), encoding="utf-8")
         if directory.exists():
@@ -295,7 +359,7 @@ def _prepare(definition: dict) -> tuple[Path, dict]:
 
 ASSET_CACHED = "キャッシュ済み"
 ASSET_ZIP = "zip あり"
-ASSET_AUTO = "自動取得可"
+ASSET_PSD = "PSD あり"
 ASSET_MISSING = "素材なし"
 
 
@@ -306,12 +370,14 @@ def asset_state(definition: dict) -> str:
         return ASSET_CACHED
     if _local_zip(source) is not None:
         return ASSET_ZIP
-    return ASSET_AUTO if "url" in source else ASSET_MISSING
+    if _local_psd(source) is not None:
+        return ASSET_PSD
+    return ASSET_MISSING
 
 
 def _missing_guide(source: dict) -> str:
     guide = _how_to_get(source)
-    if (sources_root() / source["file"]).exists():
+    if _mismatched_zip(source) is not None:
         guide += "（いま置いてある zip は MD5 が定義と一致しません）"
     return guide
 

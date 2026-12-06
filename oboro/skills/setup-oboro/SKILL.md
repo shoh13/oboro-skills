@@ -25,8 +25,8 @@ oboro のスキルのうち、端末ごとに違う値を使うものは、こ�
 | `org.node_template` | `org-roam-capture-templates` の、ノード検索から作るときのキー | org-file-conventions | `"d"` |
 | `org.shell_init` | org-babel の shell ブロックで `source` するファイル（非対話シェルで PATH を通すため） | org-file-conventions | `["~/.local/share/google-cloud-sdk/path.zsh.inc"]` |
 | `destination.adr_dir` | 個人の ADR（1つの Repo のコードに閉じない設計判断）の置き場。指示ファイルやルールのページが保存先を決めていないときだけ使う | adr-recorder | `"~/notes/adr"` |
-| `kataribe.char_sources` | 立ち絵の素材の zip の置き場。環境変数 `KATARIBE_CHAR_SOURCES` があれば、そちらを使う | kataribe | `"~/Documents/kataribe-assets"` |
-| `kataribe.output_dir` | 成果物（動画、スライドなど）の置き場。この下の `<プロジェクトのディレクトリ名>-<パスから作る8文字>` に出す。コマンドの `--out` があれば、そちらを使う | kataribe | `"~/Movies/kataribe"` |
+| `kataribe.output_dir` | 成果物（動画、スライドなど）と立ち絵素材の置き場。成果物はこの下の `<プロジェクトのディレクトリ名>-<パスから作る8文字>` に出し、立ち絵素材はこの下の `assets/`（または直下）から読む。コマンドの `--out` があれば出力先はそちらを使う | kataribe | `"~/Movies/kataribe"` |
+| `kataribe.char_sources` | （互換用の任意上書き）立ち絵素材を `kataribe.output_dir` とは別の場所に置くときだけ書く。環境変数 `KATARIBE_CHAR_SOURCES` があれば、そちらを優先する | kataribe | `"~/Movies/kataribe/assets"` |
 
 書いたファイルの冒頭は次の形になる。
 
@@ -50,13 +50,13 @@ memo_dir = "~/repo/05_org/roam"
    - `org.memo_dir`：メモのテンプレートがファイルを作る先。
    - `org.shell_init`：`.zshrc` などでだけ PATH を通しているコマンドの初期化ファイル（gcloud の `path.zsh.inc` など）。
    - `destination.adr_dir`：個人の ADR をすでに置いているディレクトリ（Repo の `docs/adr/` ではないもの）をユーザーに尋ね、中の ADR のファイルを根拠にする。ディレクトリは作らない。指示ファイルやそれが参照するルールのページが保存先を決めている端末では、そちらが先に使われ、この値は使われないと添える。
-   - `kataribe.char_sources`：立ち絵の素材の zip（kataribe の README の「立ち絵の素材」の名前）を置いているディレクトリ。`printenv KATARIBE_CHAR_SOURCES` に値があれば、それも候補にする。既定の `~/Documents/kataribe-assets` と同じなら書かない。
-   - `kataribe.output_dir`：今ある成果物（`video.html` か `slides.pptx` と、隣の `script.json` の親）の場所を `mdfind -name video.html` と `mdfind -name slides.pptx` で探して根拠にする。成果物がプロジェクトの下の `out/` にあるなら、既定と同じなので書かない（書くと、次から出力先が変わる）。プロジェクトの外の 1 つのディレクトリにそろっているときと、ユーザーが置き場を指定したときだけ候補にする。
+   - `kataribe.output_dir`：成果物（`video.html` か `slides.pptx` と、隣の `script.json` の親）の場所を `mdfind -name video.html` と `mdfind -name slides.pptx` で探して根拠にする。通常は立ち絵素材もこの下の `assets/`（または直下）に置くため、利用者が設定するのは原則このキーに一本化する。成果物がプロジェクトの下の `out/` にあるなら、既定と同じなので書かない（書くと、次から出力先が変わる）。プロジェクトの外の 1 つのディレクトリにそろっているときと、ユーザーが置き場を指定したときだけ候補にする。
+   - `kataribe.char_sources`：互換用の任意上書き。立ち絵素材を `kataribe.output_dir` とは別のディレクトリに明示的に分けているとき（または `printenv KATARIBE_CHAR_SOURCES` に値があり、別ディレクトリを指定したいとき）だけ候補にし、通常は書かない。
    見つからない値は空のままにして、ユーザーに聞く。使わない値は書かない。値のない節（`[destination]` など）は書かない。`org.dir` は `[org]` を書くときに必須で、決まらなければ `[org]` を書かない。ほかの値は欠けてもよい。欠けたときの動き方は、使うスキルが決める。
    - `[org]` の値：org-file-conventions の手順 0 の表。
    - `destination.adr_dir`：adr-recorder が、これまでどおり保存先を尋ねる。
-   - `kataribe.char_sources`：kataribe が `KATARIBE_CHAR_SOURCES`、なければ既定の `~/Documents/kataribe-assets` を使う。
-   - `kataribe.output_dir`：kataribe が `--out`、なければ既定の `<project>/out` を使う。
+   - `kataribe.output_dir`：出力先は `--out`、なければ既定の `<project>/out` を使う。立ち絵素材は `KATARIBE_CHAR_SOURCES`、`kataribe.char_sources`、`kataribe.output_dir`（`assets/` と直下）、なければ既定の `~/Movies/kataribe`（`assets/` と直下）を使う。
+   - `kataribe.char_sources`：書かなければ `kataribe.output_dir`（未設定なら `~/Movies/kataribe`）を使う。
 3. すべての値と根拠を表で示し、そのまま書くか、直すかを確かめる。
 4. 確かめた値だけで、ファイル全体を書き直す（何度実行しても同じ結果になる）。冒頭に「setup-oboro が書く。秘密の値は書かない。」とコメントを書き、書くキーの直前にだけ、表から作った説明のコメントを書く（書かないキーの説明は書かない）。コメントも毎回表から作り直すので、手で足したコメントは残らない。表にないキーは足さない。書いたら `python3 "${CLAUDE_PLUGIN_ROOT}/scripts/oboro_config.py" check` で確かめる。`検査: OK` が出れば、TOML として読め、表にないキーと型の違いがない（コメントは値にならないので影響しない）。エラーが出たら直して、もう一度 check する。
 5. 書いたパスと、次のセッションから使われることを伝える。dotfiles で管理するときの置き方も 1 行で示す。

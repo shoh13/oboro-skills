@@ -32,7 +32,7 @@ from pptx.oxml.ns import qn
 from pptx.util import Inches, Pt
 
 from kataribe.art import DEFAULT_FACE, asset_warnings, build_cast, used_faces
-from kataribe.definitions import load_definitions
+from kataribe.definitions import art_credits, art_terms
 from kataribe.diagrams import render_diagrams, scenes_with_diagram
 from kataribe.output import write_output
 from kataribe.project import Line, Project, load_project
@@ -525,15 +525,8 @@ class _Deck:
 
     def add_credits(self) -> None:
         project = self.project
-        definitions = load_definitions()
-        credits, terms = [], []
-        for voice in project.voices:
-            source = definitions[voice]["source"]
-            if source.get("credit") and source["credit"] not in credits:
-                credits.append(source["credit"])
-            for term in source.get("terms", []):
-                if (term["title"], term["url"]) not in terms:
-                    terms.append((term["title"], term["url"]))
+        credits = art_credits(project.voices)
+        terms = art_terms(project.voices)
         slide = self.prs.slides.add_slide(self.blank)
         _background(slide, TINT)
         self.add_panel(slide)
