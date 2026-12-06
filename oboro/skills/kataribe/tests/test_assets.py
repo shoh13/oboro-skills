@@ -493,3 +493,38 @@ def test_素材なしの話者の_build_は_置き場所と入手案内を示し
     assert ZIP_NAME in result.stderr
     assert PSD_NAME in result.stderr
     assert str(tmp_path / "assets") in result.stderr
+
+
+def test_素材未配置エラーの案内文は実際に探索元を決めた設定源を示す(archive, tmp_path, monkeypatch):
+    item = definition(archive)
+
+    # 1. KATARIBE_CHAR_SOURCES が設定されているときは output_dir を勧めない
+    monkeypatch.setenv("KATARIBE_CHAR_SOURCES", str(tmp_path / "from-env"))
+    with pytest.raises(art.ArtError) as exc:
+        art._obtain_source(item)
+    assert "KATARIBE_CHAR_SOURCES" in str(exc.value)
+    assert "kataribe.output_dir" not in str(exc.value)
+
+    # 2. kataribe.char_sources が設定されているときも output_dir を勧めない
+    monkeypatch.delenv("KATARIBE_CHAR_SOURCES")
+    write_oboro_config(
+        tmp_path,
+        monkeypatch,
+        f'[kataribe]\nchar_sources = "{tmp_path / "from-char"}"\noutput_dir = "{tmp_path / "from-out"}"\n',
+    )
+    with pytest.raises(art.ArtError) as exc:
+        art._obtain_source(item)
+    assert "kataribe.char_sources" in str(exc.value)
+    assert "kataribe.output_dir" not in str(exc.value)
+
+    # 3. kataribe.output_dir のみのときは kataribe.output_dir を示す
+    write_oboro_config(tmp_path, monkeypatch, f'[kataribe]\noutput_dir = "{tmp_path / "from-out"}"\n')
+    with pytest.raises(art.ArtError) as exc:
+        art._obtain_source(item)
+    assert "kataribe.output_dir" in str(exc.value)
+
+    # 4. いずれも未設定の既定のとき
+    monkeypatch.setenv("OBORO_CONFIG", str(tmp_path / "missing-config.toml"))
+    with pytest.raises(art.ArtError) as exc:
+        art._obtain_source(item)
+    assert "kataribe.output_dir" in str(exc.value) and "KATARIBE_CHAR_SOURCES" in str(exc.value)

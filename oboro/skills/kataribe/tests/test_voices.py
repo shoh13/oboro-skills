@@ -62,7 +62,6 @@ def test_同梱の定義を使った動画クレジットと規約に立ち絵�
         "https://voicevox.hiroshiba.jp/term/",
         "https://amehau.com/rules/amehare-hau-rule",
         "https://tsumugi-official.studio.site/rule",
-        "https://tsumugi-official.studio.site/rule",
     ]
 
 

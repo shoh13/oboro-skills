@@ -139,6 +139,45 @@ def test_クレジット画面のHTMLには声と立ち絵のクレジットと�
     assert ART_TERMS_URL in page
 
 
+@pytest.mark.parametrize(
+    "voices, source_count",
+    [
+        (("ずんだもん", "春日部つむぎ"), 3),
+        (("ずんだもん", "四国めたん", "春日部つむぎ", "雨晴はう", "あんこもん"), 3),
+        (("ずんだもん", "四国めたん"), 0),
+    ],
+    ids=["2話者最長_出典3件", "5話者_出典3件", "2話者_出典0件"],
+)
+def test_クレジット画面は1280x720に収まり上下左右が切れない(browser, monkeypatch, voices, source_count):
+    from kataribe.mp4 import BASE_HEIGHT, BASE_WIDTH, fit_credit_page, render_credit_page
+    from kataribe.voices import video_credits, video_terms_links
+
+    monkeypatch.delenv("KATARIBE_CHAR_DEFS", raising=False)
+    timeline = {
+        "title": "テストの題名",
+        "credit": video_credits(voices),
+        "terms": [{"title": title, "url": url} for title, url in video_terms_links(voices)],
+        "sources": [{"title": f"出典 {i}", "url": f"https://example.com/source/{i}"} for i in range(source_count)],
+    }
+    page = browser.new_page(viewport={"width": BASE_WIDTH, "height": BASE_HEIGHT})
+    try:
+        page.set_content(render_credit_page(timeline))
+        fit_credit_page(page)
+        rects = page.eval_on_selector_all(
+            "main > *, main h1, main h2, main p, main li, main small",
+            "els => els.map(el => ({tag: el.tagName, text: el.textContent.slice(0, 30), r: el.getBoundingClientRect()}))",
+        )
+        assert rects
+        for item in rects:
+            r = item["r"]
+            assert r["top"] >= 0, item
+            assert r["bottom"] <= BASE_HEIGHT, item
+            assert r["left"] >= 0, item
+            assert r["right"] <= BASE_WIDTH, item
+    finally:
+        page.close()
+
+
 def test_副産物がないときは_buildの_extras_を示して失敗する(tmp_path):
     project = make_project(tmp_path / "p", script=SCRIPT_4, scenes=SCENES)
     assert run_build(project).returncode == 0

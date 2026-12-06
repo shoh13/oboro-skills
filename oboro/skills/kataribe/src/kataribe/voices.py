@@ -49,9 +49,11 @@ def video_credits(voices: tuple[str, ...]) -> list[str]:
 
 
 def video_terms_links(voices: tuple[str, ...]) -> list[tuple[str, str]]:
-    """使った声の規約と立ち絵の規約を、初めて出た順に重複なく並べる。"""
+    """使った声の規約と立ち絵の規約を、初めて出た順に URL 重複なく並べる。"""
     links = terms_links(voices)
-    for link in art_terms(voices):
-        if link not in links:
-            links.append(link)
+    seen_urls = {url for _, url in links}
+    for title, url in art_terms(voices):
+        if url not in seen_urls:
+            links.append((title, url))
+            seen_urls.add(url)
     return links

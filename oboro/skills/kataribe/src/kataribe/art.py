@@ -43,8 +43,8 @@ def default_output_root() -> Path:
     return Path.home() / "Movies" / "kataribe"
 
 
-def _source_roots() -> tuple[Path, Path]:
-    """(案内・優先探索ディレクトリ, /kataribe ベースディレクトリ) を返す。
+def _source_roots_with_origin() -> tuple[Path, Path, str]:
+    """(案内・優先探索ディレクトリ, /kataribe ベースディレクトリ, 設定元) を返す。
 
     優先順: 環境変数 KATARIBE_CHAR_SOURCES、oboro の設定ファイルの kataribe.char_sources（既存互換の任意上書き）、
     kataribe.output_dir、既定の ~/Movies/kataribe。
@@ -54,12 +54,30 @@ def _source_roots() -> tuple[Path, Path]:
     configured = os.environ.get("KATARIBE_CHAR_SOURCES")
     if configured:
         path = Path(configured).expanduser()
-        return path, path
+        return path, path, "env"
     override = kataribe_path("char_sources")
     if override is not None:
-        return override, override
-    base = kataribe_path("output_dir") or default_output_root()
-    return base / "assets", base
+        return override, override, "char_sources"
+    output_root = kataribe_path("output_dir")
+    if output_root is not None:
+        return output_root / "assets", output_root, "output_dir"
+    base = default_output_root()
+    return base / "assets", base, "default"
+
+
+def _source_roots() -> tuple[Path, Path]:
+    guide, base, _ = _source_roots_with_origin()
+    return guide, base
+
+
+def _source_change_hint(origin: str) -> str:
+    if origin == "env":
+        return "現在の置き場所は環境変数 KATARIBE_CHAR_SOURCES で指定されています"
+    if origin == "char_sources":
+        return "現在の置き場所は oboro の設定ファイルの kataribe.char_sources で指定されています（環境変数 KATARIBE_CHAR_SOURCES でも上書きできます）"
+    if origin == "output_dir":
+        return "現在の置き場所は oboro の設定ファイルの kataribe.output_dir から決まっています（変更は kataribe.output_dir または環境変数 KATARIBE_CHAR_SOURCES）"
+    return "置き場所は oboro の設定ファイルの kataribe.output_dir、または環境変数 KATARIBE_CHAR_SOURCES で変えられます"
 
 
 def sources_root() -> Path:
@@ -193,10 +211,8 @@ def _obtain_source(definition: dict) -> tuple[Path | None, Path | None]:
     if mismatched is not None:
         _, got = mismatched
         raise ArtError(f"立ち絵素材の MD5 が一致しません（{definition['id']}）: {got}、期待は {source['md5']}")
-    raise ArtError(
-        f"立ち絵素材が見つかりません。{_how_to_get(source)}"
-        "（置き場所は oboro の設定ファイルの kataribe.output_dir、または環境変数 KATARIBE_CHAR_SOURCES で変えられます）"
-    )
+    _, _, origin = _source_roots_with_origin()
+    raise ArtError(f"立ち絵素材が見つかりません。{_how_to_get(source)}（{_source_change_hint(origin)}）")
 
 
 def _member_name(info: zipfile.ZipInfo) -> str:
