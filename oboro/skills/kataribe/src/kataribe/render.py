@@ -5,7 +5,7 @@ import re
 from importlib import resources
 
 from kataribe.project import Project
-from kataribe.voices import VOICES, terms_links
+from kataribe.voices import video_credits, video_terms_links
 
 
 def _asset(name: str) -> str:
@@ -27,10 +27,10 @@ def _icon(name: str, extra_class: str = "") -> str:
 
 
 def render_about(project: Project) -> str:
-    credit = "".join(f"<p>{html.escape(VOICES[voice])}</p>" for voice in project.voices)
+    credit = "".join(f"<p>{html.escape(c)}</p>" for c in video_credits(project.voices))
     links = "".join(
         f'<li><a href="{html.escape(url)}" target="_blank" rel="noopener noreferrer">{html.escape(label)}</a></li>'
-        for label, url in terms_links(project.voices)
+        for label, url in video_terms_links(project.voices)
     )
     description = (
         f'<section data-about="description"><h2>説明</h2><p>{html.escape(project.description)}</p></section>'

@@ -2,7 +2,7 @@ import pytest
 from conftest import SCRIPT, make_project, run_build, run_lint
 
 from kataribe.art import _sides
-from kataribe.voices import VOICES, VOICEVOX_TERMS, allowed_voices, terms_links
+from kataribe.voices import VOICES, VOICEVOX_TERMS, allowed_voices, terms_links, video_credits, video_terms_links
 
 
 def test_同梱の定義では_5人の声が使える(monkeypatch):
@@ -35,12 +35,35 @@ def test_規約は_使った声のぶんだけ_重複なく_初めて出た順�
     mixed = terms_links(("雨晴はう", "春日部つむぎ"))
     assert [url for _, url in mixed] == [
         "https://voicevox.hiroshiba.jp/term/",
-        "https://amehau.com/",
+        "https://amehau.com/rules/amehare-hau-rule",
         "https://tsumugi-official.studio.site/rule",
     ]
 
     # あんこもんは、ずんだもん・四国めたんと同じ規約
     assert terms_links(("あんこもん", "ずんだもん")) == terms_links(("ずんだもん",))
+
+
+def test_同梱の定義を使った動画クレジットと規約に立ち絵の出典と一次規約URLが含まれる(monkeypatch):
+    monkeypatch.delenv("KATARIBE_CHAR_DEFS", raising=False)
+
+    assert video_credits(("ずんだもん", "四国めたん")) == ["VOICEVOX:ずんだもん", "VOICEVOX:四国めたん", "立ち絵: 坂本アヒル"]
+    assert [url for _, url in video_terms_links(("ずんだもん", "四国めたん"))] == [
+        "https://voicevox.hiroshiba.jp/term/",
+        "https://zunko.jp/con_ongen_kiyaku.html",
+        "https://zunko.jp/guideline.html",
+    ]
+    assert video_credits(("雨晴はう", "春日部つむぎ")) == [
+        "VOICEVOX:雨晴はう",
+        "VOICEVOX:春日部つむぎ",
+        "立ち絵: 雨晴はう公式立ち絵 v2.0",
+        "立ち絵: 春日部つくし（春日部つむぎ公式立ち絵素材）",
+    ]
+    assert [url for _, url in video_terms_links(("雨晴はう", "春日部つむぎ"))] == [
+        "https://voicevox.hiroshiba.jp/term/",
+        "https://amehau.com/rules/amehare-hau-rule",
+        "https://tsumugi-official.studio.site/rule",
+        "https://tsumugi-official.studio.site/rule",
+    ]
 
 
 def test_春日部つむぎの台本は_buildを通り_利用条件に春日部つむぎの規約だけが出る(tmp_path):

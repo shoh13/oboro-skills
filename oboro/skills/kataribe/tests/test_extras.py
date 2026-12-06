@@ -2,6 +2,7 @@ import json
 import wave
 
 from conftest import SCRIPT, make_project, run_build
+from fake_art import ART_TERMS_TITLE, ART_TERMS_URL
 
 SCRIPT_SOURCES = {**SCRIPT, "sources": [{"title": "出典A", "url": "https://example.com/a"}]}
 
@@ -45,23 +46,26 @@ def test_字幕VTTは_行ごとにタイムラインの開始と終了と表示�
     assert "こんにちは" in lines and "はじめましょう" in lines
 
 
-def test_タイムラインJSONは_クレジットと出典と題名を持つ_mp4のクレジット画面の元になる(tmp_path):
+def test_タイムラインJSONは_クレジットと利用条件と出典と題名を持つ_mp4のクレジット画面の元になる(tmp_path):
     project = make_project(tmp_path / "p", script=SCRIPT_SOURCES)
     run_build(project, args=["--extras"])
 
     timeline = json.loads((extras(project) / "timeline.json").read_text(encoding="utf-8"))
     assert timeline["title"] == "テスト動画"
-    assert timeline["credit"] == ["VOICEVOX:ずんだもん"]
+    assert timeline["credit"] == ["VOICEVOX:ずんだもん", "立ち絵: テスト（ずんだもん）"]
+    assert {"title": ART_TERMS_TITLE, "url": ART_TERMS_URL} in timeline["terms"]
     assert timeline["sources"] == [{"title": "出典A", "url": "https://example.com/a"}]
 
 
-def test_利用条件ファイルには_クレジットと2つの規約へのリンクが書かれている(project):
+def test_利用条件ファイルには_声と立ち絵のクレジットと規約へのリンクが書かれている(project):
     run_build(project, args=["--extras"])
 
     terms = (extras(project) / "TERMS.txt").read_text(encoding="utf-8")
     assert "VOICEVOX:ずんだもん" in terms
+    assert "立ち絵: テスト（ずんだもん）" in terms
     assert "https://voicevox.hiroshiba.jp/term/" in terms
     assert "https://zunko.jp/con_ongen_kiyaku.html" in terms
+    assert ART_TERMS_URL in terms
 
 
 def test_TTSが失敗したときは_副産物も出さない(project):

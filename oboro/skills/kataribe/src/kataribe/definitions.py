@@ -16,3 +16,32 @@ def load_definitions() -> dict[str, dict]:
             definition = json.loads(path.read_text(encoding="utf-8"))
             definitions[definition["speaker"]] = definition
     return definitions
+
+
+def art_credits(voices: tuple[str, ...], definitions: dict[str, dict] | None = None) -> list[str]:
+    """使った話者の立ち絵クレジット（source.credit）を、初めて出た順に重複なく返す。"""
+    defs = load_definitions() if definitions is None else definitions
+    credits: list[str] = []
+    for voice in voices:
+        definition = defs.get(voice)
+        if not definition:
+            continue
+        credit = definition.get("source", {}).get("credit")
+        if credit and credit not in credits:
+            credits.append(credit)
+    return credits
+
+
+def art_terms(voices: tuple[str, ...], definitions: dict[str, dict] | None = None) -> list[tuple[str, str]]:
+    """使った話者の立ち絵規約（source.terms）を、初めて出た順に重複なく返す。"""
+    defs = load_definitions() if definitions is None else definitions
+    terms: list[tuple[str, str]] = []
+    for voice in voices:
+        definition = defs.get(voice)
+        if not definition:
+            continue
+        for term in definition.get("source", {}).get("terms", []):
+            pair = (term["title"], term["url"])
+            if pair not in terms:
+                terms.append(pair)
+    return terms

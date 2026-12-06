@@ -115,10 +115,28 @@ def test_末尾の5秒はクレジット画面で_本編の最後の画面と違
 
 
 def test_利用条件ファイルがMP4と同じ場所に同梱される(built):
+    from fake_art import ART_TERMS_URL
+
     run_mp4(built)
 
     terms = (mp4_path(built).parent / "TERMS.txt").read_text(encoding="utf-8")
     assert "VOICEVOX:ずんだもん" in terms
+    assert "立ち絵: テスト（ずんだもん）" in terms
+    assert ART_TERMS_URL in terms
+
+
+def test_クレジット画面のHTMLには声と立ち絵のクレジットと利用条件が入る(built):
+    import json
+
+    from fake_art import ART_TERMS_TITLE, ART_TERMS_URL
+    from kataribe.mp4 import render_credit_page
+
+    timeline = json.loads((built / "out" / "extras" / "timeline.json").read_text(encoding="utf-8"))
+    page = render_credit_page(timeline)
+    assert "VOICEVOX:ずんだもん" in page
+    assert "立ち絵: テスト（ずんだもん）" in page
+    assert ART_TERMS_TITLE in page
+    assert ART_TERMS_URL in page
 
 
 def test_副産物がないときは_buildの_extras_を示して失敗する(tmp_path):

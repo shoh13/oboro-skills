@@ -2,6 +2,7 @@ import json
 
 import pytest
 from conftest import SCRIPT, make_project, run_build
+from fake_art import ART_TERMS_URL
 
 VOICEVOX_TERMS = "https://voicevox.hiroshiba.jp/term/"
 ZUNKO_TERMS = "https://zunko.jp/con_ongen_kiyaku.html"
@@ -30,6 +31,7 @@ def test_概要欄は_プレーヤーの下に常時表示され_使った声の
     credits = about_part(page, "credits")
     assert credits
     assert "VOICEVOX:ずんだもん" in credits.inner_text()
+    assert "立ち絵: テスト（ずんだもん）" in credits.inner_text()
     assert "四国めたん" not in credits.inner_text()
     page.close()
 
@@ -41,18 +43,19 @@ def test_声が四国めたんなら_四国めたんのクレジットだけが�
     credits = about_part(page, "credits")
     assert credits
     assert "VOICEVOX:四国めたん" in credits.inner_text()
+    assert "立ち絵: テスト（四国めたん）" in credits.inner_text()
     assert "ずんだもん" not in credits.inner_text()
     page.close()
 
 
-def test_利用条件は_2つの規約へのリンクを別タブで安全に開く形で示す(browser, project):
+def test_利用条件は_声と立ち絵の規約へのリンクを別タブで安全に開く形で示す(browser, project):
     page = open_page(browser, project)
 
     links = page.eval_on_selector_all(
         "#kataribe-about [data-about='terms'] a",
         "els => els.map(e => ({href: e.href, target: e.target, rel: e.rel}))",
     )
-    assert [link["href"] for link in links] == [VOICEVOX_TERMS, ZUNKO_TERMS]
+    assert [link["href"] for link in links] == [VOICEVOX_TERMS, ZUNKO_TERMS, ART_TERMS_URL]
     for link in links:
         assert link["target"] == "_blank"
         assert "noopener" in link["rel"] and "noreferrer" in link["rel"]
@@ -141,3 +144,38 @@ def test_中身のあるdescriptionは_前後の空白も含めて加工せず�
     assert "本文です" in part.inner_text()
     assert page.evaluate("document.querySelector(\"#kataribe-about [data-about='description'] p\").textContent") == "\n  本文です  \n"
     page.close()
+
+
+def test_概要欄HTMLには声と立ち絵のクレジットと更新後の規約URLが含まれる(tmp_path, monkeypatch):
+    from kataribe.project import load_project
+    from kataribe.render import render_about
+
+    monkeypatch.delenv("KATARIBE_CHAR_DEFS", raising=False)
+    script = {
+        "title": "規約確認",
+        "chapters": [
+            {
+                "id": "c1",
+                "title": "章",
+                "scenes": [
+                    {
+                        "id": "s1",
+                        "lines": [
+                            {"speaker": "春日部つむぎ", "text": "あーしだよ"},
+                            {"speaker": "雨晴はう", "text": "僕です"},
+                        ],
+                    }
+                ],
+            }
+        ],
+    }
+    project = load_project(make_project(tmp_path / "p", script=script, scenes='<section data-scene="s1"></section>'))
+    html = render_about(project)
+
+    assert "VOICEVOX:春日部つむぎ" in html
+    assert "VOICEVOX:雨晴はう" in html
+    assert "立ち絵: 春日部つくし（春日部つむぎ公式立ち絵素材）" in html
+    assert "立ち絵: 雨晴はう公式立ち絵 v2.0" in html
+    assert "https://tsumugi-official.studio.site/rule" in html
+    assert "https://amehau.com/rules/amehare-hau-rule" in html
+    assert "wixsite.com" not in html

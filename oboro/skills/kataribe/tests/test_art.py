@@ -49,7 +49,7 @@ def test_初回のbuildで素材を取得して_使う表情のレイヤーだ�
     assert (body["w"], body["h"]) == (20, 30)  # 40x60 を scale 0.5 で縮小
     assert body["src"].startswith("data:image/png;base64,")
 
-    (tmp_path / "art" / "source" / "fake-art.zip").unlink()
+    (tmp_path / "art" / "assets" / "fake-art.zip").unlink()
     second = run_build(project, extra_env=env)
 
     assert second.returncode == 0, second.stderr
@@ -85,7 +85,7 @@ def test_掛け合いでは_使った話者ごとに_台本に出た順で立ち
     [
         ("MD5 が違う", {"md5": "0" * 32}, "MD5"),
         ("zip に PSD がない", {"psd": "missing.psd"}, "missing.psd"),
-        ("取得元がない", {"url": "file:///nonexistent/kataribe-art.zip"}, "取得"),
+        ("素材がない", {"file": "missing.zip", "psd": "missing.psd"}, "見つかりません"),
     ],
     ids=["md5", "psd", "source"],
 )
@@ -127,7 +127,7 @@ def test_定義にない表情の名前は_buildが場所を示して失敗す�
 
 
 def test_lintは素材を取得しない(tmp_path, monkeypatch):
-    env = fake_art_env(tmp_path / "art", url="file:///nonexistent/kataribe-art.zip")
+    env = fake_art_env(tmp_path / "art", file="missing.zip", psd="missing.psd")
     for key, value in env.items():
         monkeypatch.setenv(key, value)
     project = make_project(tmp_path / "p")
@@ -195,9 +195,23 @@ def test_同梱の定義は_5人の話者に9つの表情と3段階の口を持�
         assert list(definition["faces"]) == FACES
         assert len(definition["faces"]["normal"]["mouth"]) == 3
         source = definition["source"]
-        # 自動で取得できる素材は url、手元に落とす素材は配布元のページと zip の名前を持つ
-        assert source["url"].startswith("https://") if "url" in source else source["page"].startswith("https://") and source["file"].endswith(".zip")
+        # 全話者とも自動取得用の url・password を持たず、公式の配布案内ページ・zip 名・PSD 名・クレジット・規約を持つ
+        assert "url" not in source
+        assert "password" not in source
+        assert source["page"].startswith("https://")
+        assert "getuploader.com" not in source["page"]
+        assert "wixsite.com" not in source["page"]
+        assert source["file"].endswith(".zip")
+        assert source["psd"].endswith(".psd")
         assert len(source["md5"]) == 32
+        assert source["credit"]
+        assert source["terms"]
+        for term in source["terms"]:
+            assert term["url"].startswith("https://")
+            assert "getuploader.com" not in term["url"]
+            assert "wixsite.com" not in term["url"]
+    assert definitions["春日部つむぎ"]["source"]["terms"][0]["url"] == "https://tsumugi-official.studio.site/rule"
+    assert definitions["雨晴はう"]["source"]["terms"][0]["url"] == "https://amehau.com/rules/amehare-hau-rule"
 
 
 def manual_definition(tmp_path, file="fake-art.zip"):
@@ -248,12 +262,12 @@ def test_手元に_zip_がなければ_配布元と置き場所を示して失�
     assert "Traceback" not in result.stderr
 
 
-def test_素材の既定の置き場所は_ドキュメントの_kataribe_assets(monkeypatch):
+def test_素材の既定の置き場所は_Movies_kataribe_assets(monkeypatch):
     from kataribe.art import sources_root
 
     monkeypatch.delenv("KATARIBE_CHAR_SOURCES", raising=False)
 
-    assert sources_root() == Path.home() / "Documents" / "kataribe-assets"
+    assert sources_root() == Path.home() / "Movies" / "kataribe" / "assets"
 
 
 def test_choices_のグループは_星印がなくても_表情のレイヤーがnormalの同じグループのレイヤーを隠す():

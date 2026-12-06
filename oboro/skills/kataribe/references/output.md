@@ -12,8 +12,8 @@ MP4 化向けに、`out/extras/` へ次を出す（付けなければ出さな�
 
 - `audio.wav`: 全行をつないだ音声。
 - `captions.vtt`: 行ごとの字幕（WebVTT）。
-- `timeline.json`: タイムライン（`duration`、`chapters`、`scenes`、`lines`）に、`title`、`credit`（使った声のクレジットの配列。声が1つでも配列）、`sources`（出典）を足したもの。
-- `TERMS.txt`: 利用条件ファイル。クレジットと、VOICEVOX と使った声の規約へのリンク。**音声を配るときは必ず添える。**
+- `timeline.json`: タイムライン（`duration`、`chapters`、`scenes`、`lines`）に、`title`、`credit`（使った声と立ち絵のクレジットの配列）、`terms`（VOICEVOX・使った声・立ち絵の利用規約の配列）、`sources`（出典）を足したもの。
+- `TERMS.txt`: 利用条件ファイル。声と立ち絵のクレジットと、VOICEVOX・使った声・立ち絵の規約へのリンク。**音声や動画を配るときは必ず添える。**
 
 ## MP4（mp4）
 
@@ -26,6 +26,6 @@ uv run --project <プラグインのルート> kataribe mp4 <project> [--size 12
 - 映像は、`out/video.html` を headless で開き、フレームごとの時刻へシークして撮影し、ffmpeg で `out/extras/audio.wav` と結合して作る。行単位の出現・消去・強調・進行変数が、そのまま映像に出る。実時間はかからないが、動画の長さ×fps の枚数を撮るので、長い動画ほど時間がかかる（進捗を標準エラーに出す）。
 - 撮影のときだけ、画面の CSS の `transition` と `animation` を、`shoot` と同じ規則で無効にして、完了状態（最終の見た目）にする（実時間で進む動きの途中が、映像に入らないようにするため）。単一HTMLの再生では、そのまま動く。
 - 画面の下に、その時刻の字幕を焼き込む。コントロール・章バー・文字起こし・概要欄は映らない。
-- 末尾に、5秒のクレジット画面（題名、声のクレジット、出典）を付ける。映像の長さは、音声の長さ＋5秒。
+- 末尾に、5秒のクレジット画面（題名、声と立ち絵のクレジット、利用条件、出典）を付ける。映像の長さは、音声の長さ＋5秒。
 - ffmpeg は、`imageio-ffmpeg`（uv が入れる）のものを使う。`KATARIBE_FFMPEG` にパスを指定すると差し替えられる。取得できないときは失敗する。
 - 副産物がない、`out/video.html` がない、副産物と `out/video.html` の内容が食い違う（`build --extras` をし直す）、ブラウザが起動できない、ffmpeg が失敗した、ときは、失敗として終了する。
