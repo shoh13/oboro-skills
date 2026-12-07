@@ -1,6 +1,7 @@
 {
   "name": "oboro",
-  "version": "0.14.0",
+  "version": "0.14.1",
   "description": "自作のエージェントスキル。",
-  "author": { "name": "shoh13" }
+  "author": { "name": "shoh13" },
+  "license": "MIT"
 }
