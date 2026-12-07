@@ -65,3 +65,9 @@ python3 scripts/eval_uplift.py owner <出力先>                       # 持ち�
 - `python3 scripts/check_fill.py` が、モデルを使わずに、`--fill`、無効にした回の取り直し、費用の台帳、7 日の枠での停止を確かめます。
 - 出力先には実行の記録が残るので、リポジトリの外に置きます。報告は `--no-publish` で手元にだけ残します。
 - `owner` は `claude plugin eval` の外で走ります。持ち主の `~/.claude/CLAUDE.md` の「Notion の共有コンテキスト」の節を実行時に読み、Notion は読み取りの 3 つのツールだけを許して、ほかの MCP のツールはすべて外します。
+
+## License
+
+このリポジトリに含まれるオリジナルのコード・スキル定義・ドキュメントは [MIT License](./LICENSE) で提供します。
+
+立ち絵・音声（VOICEVOX 等）・同梱アイコン（[Lucide](oboro/skills/kataribe/src/kataribe/player/icons/LICENSE)）・外部ツールや依存パッケージなどの第三者素材は本ライセンスの対象外であり、それぞれの権利者が定める利用規約・ライセンスに従います。`kataribe` で扱うキャラクター素材・音声の利用条件は [oboro/skills/kataribe/README.md](oboro/skills/kataribe/README.md#利用条件) を参照してください。

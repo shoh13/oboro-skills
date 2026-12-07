@@ -2,6 +2,7 @@
 name = "kataribe"
 version = "0.1.0"
 description = "音声の実測長に同期する、ずんだもんと四国めたんの掛け合いの解説動画を作るプラグイン"
+license = "MIT"
 requires-python = ">=3.11"
 dependencies = [
     "imageio-ffmpeg>=0.6.0",
