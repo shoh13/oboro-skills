@@ -1,0 +1,29 @@
+Third-Party Assets and Attribution Notice
+
+Scope of Root MIT License
+-------------------------
+The MIT License in the repository root (LICENSE) applies only to the original
+source code, skill definitions, and documentation in this repository.
+
+Third-party assets and external software — including character illustrations
+(standing art), voices / TTS engines (such as VOICEVOX), bundled icons, and
+external dependencies or tools — are NOT covered by the root MIT License and
+remain subject to their respective rights holders' licenses and terms of use.
+For kataribe character and voice terms of use, see oboro/skills/kataribe/README.md.
+
+Bundled Third-Party Components and Derived Works
+------------------------------------------------
+1. Lucide icons (v0.468.0, lucide-static)
+   - Location: oboro/skills/kataribe/src/kataribe/player/icons/
+   - Upstream: https://lucide.dev
+   - License: ISC License
+   - Copyright: Copyright (c) for portions of Lucide are held by Cole Bemis
+     2013-2022 as part of Feather (MIT). All other copyright (c) for Lucide
+     are held by Lucide Contributors 2022.
+   - Full license text: oboro/skills/kataribe/src/kataribe/player/icons/LICENSE
+
+2. oboro/skills/guided-setup (derived work)
+   - Derived from: mattpocock/skills (skills/engineering/wizard)
+   - License: MIT License
+   - Copyright: Copyright (c) 2026 Matt Pocock
+   - Reference: docs/sources.md

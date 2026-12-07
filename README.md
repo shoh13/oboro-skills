@@ -70,4 +70,4 @@ python3 scripts/eval_uplift.py owner <出力先>                       # 持ち�
 
 このリポジトリに含まれるオリジナルのコード・スキル定義・ドキュメントは [MIT License](./LICENSE) で提供します。
 
-立ち絵・音声（VOICEVOX 等）・同梱アイコン（[Lucide](oboro/skills/kataribe/src/kataribe/player/icons/LICENSE)）・外部ツールや依存パッケージなどの第三者素材は本ライセンスの対象外であり、それぞれの権利者が定める利用規約・ライセンスに従います。`kataribe` で扱うキャラクター素材・音声の利用条件は [oboro/skills/kataribe/README.md](oboro/skills/kataribe/README.md#利用条件) を参照してください。
+立ち絵・音声（VOICEVOX 等）・同梱アイコン（[Lucide](oboro/skills/kataribe/src/kataribe/player/icons/LICENSE)）・外部ツールや依存パッケージなどの第三者素材は本ライセンスの対象外であり、それぞれの権利者が定める利用規約・ライセンスに従います。適用範囲と第三者由来コンポーネントの帰属表記は [NOTICE](./NOTICE)、`kataribe` で扱うキャラクター素材・音声の利用条件は [oboro/skills/kataribe/README.md](oboro/skills/kataribe/README.md#利用条件) を参照してください。
