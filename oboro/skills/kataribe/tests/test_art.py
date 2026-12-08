@@ -83,7 +83,7 @@ def test_掛け合いでは_使った話者ごとに_台本に出た順で立ち
 @pytest.mark.parametrize(
     "name, overrides, keyword",
     [
-        ("MD5 が違う", {"md5": "0" * 32}, "MD5"),
+        ("MD5 が違う", {"psd_md5": "0" * 32}, "MD5"),
         ("zip に PSD がない", {"psd": "missing.psd"}, "missing.psd"),
         ("素材がない", {"file": "missing.zip", "psd": "missing.psd"}, "見つかりません"),
     ],
@@ -108,7 +108,7 @@ def test_素材の取得_検証_合成に失敗したら_buildは失敗し_前�
 def test_初回のbuildで素材の取得に失敗したら_outを作らない(tmp_path):
     project = make_project(tmp_path / "p")
 
-    result = run_build(project, extra_env=fake_art_env(tmp_path / "art", md5="0" * 32))
+    result = run_build(project, extra_env=fake_art_env(tmp_path / "art", psd_md5="0" * 32))
 
     assert result.returncode == 1
     assert not (project / "out").exists()
@@ -203,23 +203,28 @@ def test_同梱の定義は_5人の話者に9つの表情と3段階の口を持�
         assert "wixsite.com" not in source["page"]
         assert source["file"].endswith(".zip")
         assert source["psd"].endswith(".psd")
-        assert len(source["md5"]) == 32
+        assert "md5" not in source
+        assert len(source["psd_md5"]) == 32
         assert source["credit"]
         assert source["terms"]
         for term in source["terms"]:
             assert term["url"].startswith("https://")
             assert "getuploader.com" not in term["url"]
             assert "wixsite.com" not in term["url"]
+    assert definitions["四国めたん"]["source"]["file"] == "四国めたん立ち絵素材.zip"
     assert definitions["春日部つむぎ"]["source"]["terms"][0]["url"] == "https://tsumugi-official.studio.site/rule"
     assert definitions["雨晴はう"]["source"]["terms"][0]["url"] == "https://amehau.com/rules/amehare-hau-rule"
 
 
-def manual_definition(tmp_path, file="fake-art.zip"):
+def manual_definition(tmp_path, file="fake-art.zip", *, create_zip: bool = True):
     """url を持たず、手元に落とした zip を使う定義と、その zip を置く場所を作る。"""
     from fake_art import FACES as FAKE_FACES
-    from fake_art import PSD_NAME, make_zip, md5_of
+    from fake_art import PSD_NAME, make_zip, psd_md5_of
 
     archive = make_zip(tmp_path / "downloads")
+    psd_md5 = psd_md5_of(archive)
+    if not create_zip:
+        archive.unlink()
     definitions = tmp_path / "definitions"
     definitions.mkdir()
     definition = {
@@ -227,7 +232,7 @@ def manual_definition(tmp_path, file="fake-art.zip"):
         "speaker": "ずんだもん",
         "side": "right",
         "facing": "left",
-        "source": {"page": "https://example.com/art", "file": file, "md5": md5_of(archive), "psd": PSD_NAME},
+        "source": {"page": "https://example.com/art", "file": file, "psd": PSD_NAME, "psd_md5": psd_md5},
         "scale": 0.5,
         "base": ["!body"],
         "faces": FAKE_FACES,
@@ -253,13 +258,94 @@ def test_url_のない素材は_手元に落とした_zip_を_MD5_で確かめ�
 def test_手元に_zip_がなければ_配布元と置き場所を示して失敗する(tmp_path):
     project = make_project(tmp_path / "p")
 
-    result = run_build(project, extra_env=manual_definition(tmp_path, file="missing.zip"))
+    result = run_build(project, extra_env=manual_definition(tmp_path, file="missing.zip", create_zip=False))
 
     assert result.returncode == 1
     assert "https://example.com/art" in result.stderr
     assert "missing.zip" in result.stderr
     assert str(tmp_path / "downloads") in result.stderr
     assert "Traceback" not in result.stderr
+
+
+@pytest.mark.parametrize("placed_name", ["四国めたん立ち絵素材.zip", "四国めたん立ち絵素材2.1.zip", "renamed.zip"])
+def test_別ファイル名や再梱包の_zip_でも_中身_PSD_の_MD5_が一致すれば_build_できる(tmp_path, placed_name):
+    import zipfile
+    from fake_art import PSD_NAME, make_psd, md5_of
+
+    env = manual_definition(tmp_path, file="四国めたん立ち絵素材.zip", create_zip=False)
+    downloads = Path(env["KATARIBE_CHAR_SOURCES"])
+    psd = tmp_path / PSD_NAME
+    make_psd(psd)
+    # 別の圧縮方式・追加ファイルを入れて外側 ZIP の MD5 を変える
+    original = tmp_path / "original.zip"
+    with zipfile.ZipFile(original, "w", compression=zipfile.ZIP_STORED) as z:
+        z.write(psd, f"素材/{PSD_NAME}")
+    repacked = downloads / placed_name
+    with zipfile.ZipFile(repacked, "w", compression=zipfile.ZIP_DEFLATED) as z:
+        z.writestr("readme.txt", "repacked")
+        z.write(psd, f"別フォルダ/{PSD_NAME}")
+    assert md5_of(repacked) != md5_of(original)
+
+    project = make_project(tmp_path / "p")
+    result = run_build(project, extra_env=env)
+
+    assert result.returncode == 0, result.stderr
+    [zundamon] = cast_of(project)
+    assert "!body" in zundamon["layers"]
+
+
+def test_CP932_名の_PSD_を含む別名_zip_でも認識して_build_できる(tmp_path):
+    import zipfile
+    from fake_art import FACES as FAKE_FACES
+    from fake_art import make_psd, md5_of
+
+    jp_psd_name = "四国めたん立ち絵素材2.1.psd"
+    psd = tmp_path / jp_psd_name
+    make_psd(psd)
+    psd_md5 = md5_of(psd)
+
+    downloads = tmp_path / "downloads"
+    downloads.mkdir()
+    archive = downloads / "repacked-cp932.zip"
+    # CP932 名を UTF-8 フラグなし（0x800 なし）で格納した ZIP を作る
+    cp932_bytes = f"立ち絵/{jp_psd_name}".encode("cp932")
+
+    class _Cp932ZipInfo(zipfile.ZipInfo):
+        def _encodeFilenameFlags(self):
+            return cp932_bytes, self.flag_bits & ~0x800
+
+    info = _Cp932ZipInfo("placeholder")
+    with zipfile.ZipFile(archive, "w") as z:
+        z.writestr(info, psd.read_bytes())
+    with zipfile.ZipFile(archive) as z:
+        [entry] = z.infolist()
+        assert not (entry.flag_bits & 0x800)
+
+    definitions = tmp_path / "definitions"
+    definitions.mkdir()
+    definition = {
+        "id": "fake-cp932",
+        "speaker": "ずんだもん",
+        "side": "right",
+        "facing": "left",
+        "source": {"page": "https://example.com/art", "file": "四国めたん立ち絵素材.zip", "psd": jp_psd_name, "psd_md5": psd_md5},
+        "scale": 0.5,
+        "base": ["!body"],
+        "faces": FAKE_FACES,
+    }
+    (definitions / "fake-cp932.json").write_text(json.dumps(definition, ensure_ascii=False), encoding="utf-8")
+    env = {
+        "KATARIBE_CHAR_DEFS": str(definitions),
+        "KATARIBE_CHAR_CACHE": str(tmp_path / "cache"),
+        "KATARIBE_CHAR_SOURCES": str(downloads),
+    }
+
+    project = make_project(tmp_path / "p")
+    result = run_build(project, extra_env=env)
+
+    assert result.returncode == 0, result.stderr
+    [zundamon] = cast_of(project)
+    assert "!body" in zundamon["layers"]
 
 
 def test_素材の既定の置き場所は_Movies_kataribe_assets(monkeypatch):
