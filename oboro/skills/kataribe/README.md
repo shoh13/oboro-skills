@@ -179,12 +179,12 @@ open <出力先>/slides.pptx  # 出力先は slides が標準エラーに出す�
 | 話者 | 素材 | 公式配布案内・ファイル名 | 規約 |
 | --- | --- | --- | --- |
 | ずんだもん | 坂本アヒル氏の立ち絵素材 V3.2 | [ニコニコ静画（配布案内）](https://seiga.nicovideo.jp/seiga/im11206626)（`ずんだもん立ち絵素材V3.2.zip` / `ずんだもん立ち絵素材V3.2_基本版.psd`） | [キャラクターガイドライン](https://zunko.jp/guideline.html) |
-| 四国めたん | 坂本アヒル氏の立ち絵素材 2.1 | [ニコニコ静画（配布案内）](https://seiga.nicovideo.jp/seiga/im10791276)（`四国めたん立ち絵素材2.1.zip` / `四国めたん立ち絵素材2.1.psd`） | [キャラクターガイドライン](https://zunko.jp/guideline.html) |
+| 四国めたん | 坂本アヒル氏の立ち絵素材 2.1 | [ニコニコ静画（配布案内）](https://seiga.nicovideo.jp/seiga/im10791276)（`四国めたん立ち絵素材.zip` / `四国めたん立ち絵素材2.1.psd`） | [キャラクターガイドライン](https://zunko.jp/guideline.html) |
 | 春日部つむぎ | 春日部つむぎ公式立ち絵素材 v2.0（春日部つくし氏） | [公式サイト](https://tsumugi-official.studio.site/)（`春日部つむぎ立ち絵_公式_v2.0.zip` / `春日部つむぎ立ち絵_公式_v2.0.psd`） | [利用規約](https://tsumugi-official.studio.site/rule) |
 | 雨晴はう | 雨晴はう公式立ち絵 v2.0 | [公式サイト](https://amehau.com/)（`雨晴はう_公式立ち絵_v2.0.zip` / `雨晴はう_公式立ち絵_v2.0.psd`） | [利用規約](https://amehau.com/rules/amehare-hau-rule) |
 | あんこもん | 坂本アヒル氏のあんこもん立ち絵素材 | [ニコニコ静画（配布案内）](https://seiga.nicovideo.jp/seiga/im11729549)（`あんこもん立ち絵素材.zip` / `あんこもん立ち絵素材.psd`） | [キャラクターガイドライン](https://zunko.jp/guideline.html) |
 
-入手した素材は、成果物の保存場所（`kataribe.output_dir`、未設定時は `~/Movies/kataribe`）の `assets/` に ZIP のまま置きます（成果物フォルダ `<プロジェクト名>-<8文字>` と衝突しません）。`<ルート>` 直下に置いた ZIP や、Safari 等で展開済みの PSD（`<ルート>/assets/`・その1階層下・`<ルート>` 直下および成果物フォルダ以外の1階層下）も自動認識します。ZIP が見つかる場合は MD5 で同じ版かを確かめて優先読み込みします。ZIP のまま配置するのが確実です（Shift-JIS/CP932 名を含む ZIP は CLI 展開で文字化けしうるため、展開する場合は Finder / アーカイブユーティリティを使用してください）。置き場所は `KATARIBE_CHAR_SOURCES` または `kataribe.char_sources`（互換用の任意上書き）でも差し替えられます。一度キャッシュに入れば、配置した素材は消して構いません。
+入手した素材は、成果物の保存場所（`kataribe.output_dir`、未設定時は `~/Movies/kataribe`）の `assets/` に ZIP のまま置きます（成果物フォルダ `<プロジェクト名>-<8文字>` と衝突しません）。`<ルート>` 直下に置いた ZIP や、Safari 等で展開済みの PSD（`<ルート>/assets/`・その1階層下・`<ルート>` 直下および成果物フォルダ以外の1階層下）も自動認識します。ZIP のファイル名が配布元で変わっていても、置き場所の ZIP の中から対象の PSD を探し、中身 PSD の MD5（`psd_md5`）で同じ版かを確かめて読み込みます（ZIP が見つかる場合は展開済み PSD より優先します）。ZIP のまま配置するのが確実です（Shift-JIS/CP932 名を含む ZIP は CLI 展開で文字化けしうるため、展開する場合は Finder / アーカイブユーティリティを使用してください）。置き場所は `KATARIBE_CHAR_SOURCES` または `kataribe.char_sources`（互換用の任意上書き）でも差し替えられます。一度キャッシュに入れば、配置した素材は消して構いません。
 
 話者ごとの状態（`キャッシュ済み`・`zip あり`・`PSD あり`・`素材なし`）は、次で確かめられます。ネットワークに接続せず、zip の展開もキャッシュへの書き込みもしません。
 

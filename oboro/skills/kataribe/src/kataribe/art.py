@@ -16,8 +16,10 @@ import os
 import re
 import shutil
 import tempfile
+import unicodedata
 import zipfile
-from pathlib import Path
+import zlib
+from pathlib import Path, PurePosixPath
 from typing import Any
 
 from kataribe.config import kataribe_path
@@ -88,12 +90,19 @@ def sources_root() -> Path:
 # ---------- 探索・検証 ----------
 
 
-def _md5(path: Path) -> str:
+_ZIP_READ_ERRORS = (zipfile.BadZipFile, OSError, EOFError, RuntimeError, zlib.error)
+
+
+def _md5_stream(stream) -> str:
     digest = hashlib.md5()
-    with path.open("rb") as f:
-        for chunk in iter(lambda: f.read(1 << 20), b""):
-            digest.update(chunk)
+    for chunk in iter(lambda: stream.read(1 << 20), b""):
+        digest.update(chunk)
     return digest.hexdigest()
+
+
+def _md5(path: Path) -> str:
+    with path.open("rb") as f:
+        return _md5_stream(f)
 
 
 def _is_artifact_dir(path: Path) -> bool:
@@ -113,10 +122,55 @@ def _zip_dirs() -> list[Path]:
     return [guide, base]
 
 
+def _member_name(info: zipfile.ZipInfo) -> str:
+    # 配布元の zip は CP932 の名前を UTF-8 の印なしで持ち、zipfile は CP437 として読む
+    if info.flag_bits & 0x800:
+        return info.filename
+    try:
+        return info.filename.encode("cp437").decode("cp932")
+    except UnicodeError:
+        return info.filename
+
+
+def _is_target_psd_member(info: zipfile.ZipInfo, psd_name: str) -> bool:
+    if info.is_dir():
+        return False
+    parts = PurePosixPath(_member_name(info).replace("\\", "/")).parts
+    if not parts or "__MACOSX" in parts:
+        return False
+    return unicodedata.normalize("NFC", parts[-1]) == unicodedata.normalize("NFC", psd_name)
+
+
 def _zip_candidates(source: dict) -> list[Path]:
-    if "file" not in source:
-        return []
-    return [directory / source["file"] for directory in _zip_dirs()]
+    """探索ディレクトリ内の ZIP 候補を優先順で返す（案内名 source["file"] を各ディレクトリ先頭にし、残りの *.zip を続ける）。"""
+    preferred_name = source.get("file")
+    candidates: list[Path] = []
+    seen: set[Path] = set()
+
+    def add(path: Path) -> None:
+        try:
+            if not path.is_file():
+                return
+            resolved = path.resolve()
+        except OSError:
+            return
+        if resolved in seen:
+            return
+        seen.add(resolved)
+        candidates.append(path)
+
+    for directory in _zip_dirs():
+        if preferred_name:
+            add(directory / preferred_name)
+        try:
+            entries = sorted(directory.iterdir(), key=lambda p: p.name)
+        except OSError:
+            continue
+        for entry in entries:
+            if entry.name.startswith(".") or entry.suffix.lower() != ".zip":
+                continue
+            add(entry)
+    return candidates
 
 
 def _subdirs(directory: Path, *, skip_names: set[str] = frozenset(), skip_artifacts: bool = False) -> list[Path]:
@@ -143,38 +197,53 @@ def _how_to_get(source: dict) -> str:
     return f"{source['page']} から「{source['file']}」を入手して、{sources_root()} に置いてください（展開済みの「{source['psd']}」でも可）"
 
 
-def _local_zip(source: dict) -> Path | None:
-    """素材の置き場所にある、定義の file の名前で MD5 が一致する zip。"""
+def _inspect_zip_psd(archive: Path, psd_name: str, expected_md5: str) -> tuple[bool, str | None]:
+    """ZIP に対象 PSD があるかを軽量確認し、あれば PSD バイト列の MD5 を照合する。"""
+    first_mismatch: str | None = None
+    try:
+        with zipfile.ZipFile(archive) as z:
+            targets = [info for info in z.infolist() if _is_target_psd_member(info, psd_name)]
+            for info in targets:
+                with z.open(info) as src:
+                    got = _md5_stream(src)
+                if got == expected_md5:
+                    return True, None
+                if first_mismatch is None:
+                    first_mismatch = got
+    except _ZIP_READ_ERRORS:
+        return False, first_mismatch
+    return False, first_mismatch
+
+
+def _zip_has_matching_psd(archive: Path, psd_name: str, expected_md5: str) -> bool:
+    return _inspect_zip_psd(archive, psd_name, expected_md5)[0]
+
+
+def _scan_zips(source: dict) -> tuple[Path | None, tuple[Path, str] | None]:
+    """探索ディレクトリ内の ZIP を走査し、(PSD MD5 一致の ZIP, 最初の PSD MD5 不一致 (ZIP, 実測MD5)) を返す。"""
+    psd_name = source.get("psd")
+    expected_md5 = source.get("psd_md5")
+    if not psd_name or not expected_md5:
+        return None, None
+    first_mismatch: tuple[Path, str] | None = None
     for path in _zip_candidates(source):
-        try:
-            if path.is_file() and _md5(path) == source["md5"]:
-                return path
-        except OSError:
-            continue
-    return None
+        matched, got = _inspect_zip_psd(path, psd_name, expected_md5)
+        if matched:
+            return path, None
+        if got is not None and first_mismatch is None:
+            first_mismatch = (path, got)
+    return None, first_mismatch
 
 
-def _mismatched_zip(source: dict) -> tuple[Path, str] | None:
-    """定義の file の名前で存在するが MD5 が一致しない最初の zip。"""
-    for path in _zip_candidates(source):
-        try:
-            if path.is_file():
-                got = _md5(path)
-                if got != source["md5"]:
-                    return path, got
-        except OSError:
-            continue
-    return None
-
-
-def _local_psd(source: dict) -> Path | None:
-    """展開済み PSD（source["psd"] のファイル名一致）を探索する。
+def _scan_psds(source: dict) -> tuple[Path | None, tuple[Path, str] | None]:
+    """展開済み PSD（source["psd"] のファイル名一致）を探索し、(MD5 一致の PSD, 最初の MD5 不一致 (PSD, 実測MD5)) を返す。
 
     <案内先> 直下・その1階層下、および <ルート> 直下・その1階層下（成果物フォルダと案内先は除外）を見る。
     """
     psd_name = source.get("psd")
-    if not psd_name:
-        return None
+    expected_md5 = source.get("psd_md5")
+    if not psd_name or not expected_md5:
+        return None, None
     guide, base = _source_roots()
     candidates: list[Path] = [guide / psd_name]
     for sub in _subdirs(guide):
@@ -186,55 +255,62 @@ def _local_psd(source: dict) -> Path | None:
         candidates.append(base / psd_name)
         for sub in _subdirs(base, skip_names={guide.name}, skip_artifacts=True):
             candidates.append(sub / psd_name)
+    first_mismatch: tuple[Path, str] | None = None
     for path in candidates:
         try:
-            if path.is_file():
-                return path
+            if not path.is_file():
+                continue
+            got = _md5(path)
         except OSError:
             continue
-    return None
+        if got == expected_md5:
+            return path, None
+        if first_mismatch is None:
+            first_mismatch = (path, got)
+    return None, first_mismatch
 
 
 def _obtain_source(definition: dict) -> tuple[Path | None, Path | None]:
     """利用可能な素材を返す。(zip_path, None) または (None, psd_path)。なければ ArtError。
 
-    ZIP が見つかる場合は MD5 検証付きで優先読み込みする。
+    ZIP が見つかる場合は PSD の MD5 検証付きで優先読み込みする。
     """
     source = definition["source"]
-    local_zip = _local_zip(source)
+    local_zip, mismatched_zip = _scan_zips(source)
     if local_zip is not None:
         return local_zip, None
-    local_psd = _local_psd(source)
+    local_psd, mismatched_psd = _scan_psds(source)
     if local_psd is not None:
         return None, local_psd
-    mismatched = _mismatched_zip(source)
+    mismatched = mismatched_zip or mismatched_psd
     if mismatched is not None:
-        _, got = mismatched
-        raise ArtError(f"立ち絵素材の MD5 が一致しません（{definition['id']}）: {got}、期待は {source['md5']}")
+        path, got = mismatched
+        raise ArtError(
+            f"立ち絵素材の PSD の MD5 が一致しません（{definition['id']} / {path.name}）: {got}、期待は {source['psd_md5']}"
+        )
     _, _, origin = _source_roots_with_origin()
     raise ArtError(f"立ち絵素材が見つかりません。{_how_to_get(source)}（{_source_change_hint(origin)}）")
 
 
-def _member_name(info: zipfile.ZipInfo) -> str:
-    # 配布元の zip は CP932 の名前を UTF-8 の印なしで持ち、zipfile は CP437 として読む
-    if info.flag_bits & 0x800:
-        return info.filename
-    try:
-        return info.filename.encode("cp437").decode("cp932")
-    except UnicodeError:
-        return info.filename
-
-
-def _extract_psd(archive: Path, psd_name: str, dest: Path) -> None:
+def _extract_psd(archive: Path, psd_name: str, dest: Path, expected_md5: str | None = None) -> None:
+    matched_any = False
     try:
         with zipfile.ZipFile(archive) as z:
             for info in z.infolist():
-                if Path(_member_name(info)).name == psd_name:
-                    with z.open(info) as src, dest.open("wb") as out:
-                        shutil.copyfileobj(src, out)
+                if not _is_target_psd_member(info, psd_name):
+                    continue
+                matched_any = True
+                digest = hashlib.md5()
+                with z.open(info) as src, dest.open("wb") as out:
+                    for chunk in iter(lambda: src.read(1 << 20), b""):
+                        digest.update(chunk)
+                        out.write(chunk)
+                if expected_md5 is None or digest.hexdigest() == expected_md5:
                     return
-    except zipfile.BadZipFile as e:
+    except _ZIP_READ_ERRORS as e:
         raise ArtError(f"立ち絵素材の zip を開けません: {e}") from None
+    if matched_any:
+        raise ArtError(f"立ち絵素材の zip 内の {psd_name} の MD5 が一致しません")
     raise ArtError(f"立ち絵素材の zip に {psd_name} がありません")
 
 
@@ -293,19 +369,34 @@ def _export_layers(psd_path: Path, scale: float, out: Path) -> list[dict]:
 
 def _manifest_key(definition: dict) -> dict:
     source = definition["source"]
-    return {"md5": source["md5"], "psd": source["psd"], "scale": definition["scale"]}
+    return {"psd_md5": source["psd_md5"], "psd": source["psd"], "scale": definition["scale"]}
 
 
 def _cached_manifest(definition: dict) -> dict | None:
     """キャッシュの manifest が定義と一致すれば返す。読めない・壊れている・定義と違うなら None。"""
+    directory = cache_root() / definition["id"]
     try:
-        manifest = json.loads((cache_root() / definition["id"] / "manifest.json").read_text(encoding="utf-8"))
+        manifest = json.loads((directory / "manifest.json").read_text(encoding="utf-8"))
     except (OSError, ValueError):
         return None
     if not isinstance(manifest, dict):
         return None
     key = _manifest_key(definition)
-    return manifest if {k: manifest.get(k) for k in key} == key else None
+    if "psd_md5" in manifest:
+        return manifest if {k: manifest.get(k) for k in key} == key else None
+    # 旧形式 manifest（外側 ZIP の md5 のみ記録）の互換判定
+    if (
+        isinstance(manifest.get("md5"), str)
+        and len(manifest["md5"]) == 32
+        and manifest.get("psd") == key["psd"]
+        and manifest.get("scale") == key["scale"]
+        and isinstance(manifest.get("layers"), list)
+    ):
+        cached_zip = directory / "source.zip"
+        if cached_zip.is_file():
+            return manifest if _zip_has_matching_psd(cached_zip, key["psd"], key["psd_md5"]) else None
+        return manifest
+    return None
 
 
 def _prepare(definition: dict) -> tuple[Path, dict]:
@@ -322,15 +413,15 @@ def _prepare(definition: dict) -> tuple[Path, dict]:
         cached_zip = directory / "source.zip"
         archive: Path | None = None
         psd: Path
-        if cached_zip.exists() and _md5(cached_zip) == source["md5"]:
+        if cached_zip.is_file() and _zip_has_matching_psd(cached_zip, source["psd"], source["psd_md5"]):
             archive = cached_zip
             psd = work / "source.psd"
-            _extract_psd(archive, source["psd"], psd)
+            _extract_psd(archive, source["psd"], psd, expected_md5=source["psd_md5"])
         else:
             archive, local_psd = _obtain_source(definition)
             if archive is not None:
                 psd = work / "source.psd"
-                _extract_psd(archive, source["psd"], psd)
+                _extract_psd(archive, source["psd"], psd, expected_md5=source["psd_md5"])
             else:
                 assert local_psd is not None
                 psd = local_psd
@@ -363,22 +454,33 @@ ASSET_PSD = "PSD あり"
 ASSET_MISSING = "素材なし"
 
 
-def asset_state(definition: dict) -> str:
-    """素材の状態を、優先順に判定する。読むだけで、ネットワーク接続・zip の展開・キャッシュへの書き込みをしない。"""
+def _inspect_asset(definition: dict) -> tuple[str, tuple[Path, str] | None]:
+    """素材の状態と（素材なし時の）MD5 不一致ファイルを返す。"""
     source = definition["source"]
     if _cached_manifest(definition) is not None:
-        return ASSET_CACHED
-    if _local_zip(source) is not None:
-        return ASSET_ZIP
-    if _local_psd(source) is not None:
-        return ASSET_PSD
-    return ASSET_MISSING
+        return ASSET_CACHED, None
+    local_zip, mismatched_zip = _scan_zips(source)
+    if local_zip is not None:
+        return ASSET_ZIP, None
+    local_psd, mismatched_psd = _scan_psds(source)
+    if local_psd is not None:
+        return ASSET_PSD, None
+    return ASSET_MISSING, mismatched_zip or mismatched_psd
 
 
-def _missing_guide(source: dict) -> str:
+def asset_state(definition: dict) -> str:
+    """素材の状態を、優先順に判定する。読むだけで、ネットワーク接続・zip の展開・キャッシュへの書き込みをしない。"""
+    return _inspect_asset(definition)[0]
+
+
+def _missing_guide(source: dict, mismatched: tuple[Path, str] | None = None) -> str:
     guide = _how_to_get(source)
-    if _mismatched_zip(source) is not None:
-        guide += "（いま置いてある zip は MD5 が定義と一致しません）"
+    if mismatched is not None:
+        path, _ = mismatched
+        if path.suffix.lower() == ".zip":
+            guide += f"（いま置いてある {path.name} 内の PSD は MD5 が定義と一致しません）"
+        else:
+            guide += f"（いま置いてある {path.name} は MD5 が定義と一致しません）"
     return guide
 
 
@@ -387,9 +489,9 @@ def asset_report(definitions: dict[str, dict] | None = None) -> list[str]:
     definitions = load_definitions() if definitions is None else definitions
     lines = []
     for speaker, definition in definitions.items():
-        state = asset_state(definition)
+        state, mismatched = _inspect_asset(definition)
         if state == ASSET_MISSING:
-            lines.append(f"{speaker}: {state}（警告: {_missing_guide(definition['source'])}）")
+            lines.append(f"{speaker}: {state}（警告: {_missing_guide(definition['source'], mismatched)}）")
         else:
             lines.append(f"{speaker}: {state}")
     return lines
@@ -398,11 +500,16 @@ def asset_report(definitions: dict[str, dict] | None = None) -> list[str]:
 def asset_warnings(project: Project, definitions: dict[str, dict] | None = None) -> list[str]:
     """台本で使う話者のうち、素材なしの話者についての警告（lint が出す）。"""
     definitions = load_definitions() if definitions is None else definitions
-    return [
-        f"警告: 話者「{voice}」の立ち絵素材がありません（build は失敗します）。{_missing_guide(definitions[voice]['source'])}"
-        for voice in project.voices
-        if voice in definitions and asset_state(definitions[voice]) == ASSET_MISSING
-    ]
+    warnings = []
+    for voice in project.voices:
+        if voice not in definitions:
+            continue
+        state, mismatched = _inspect_asset(definitions[voice])
+        if state == ASSET_MISSING:
+            warnings.append(
+                f"警告: 話者「{voice}」の立ち絵素材がありません（build は失敗します）。{_missing_guide(definitions[voice]['source'], mismatched)}"
+            )
+    return warnings
 
 
 # ---------- 表情 ----------

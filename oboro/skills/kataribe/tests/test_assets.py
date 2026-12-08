@@ -11,7 +11,7 @@ from pathlib import Path
 
 import pytest
 from conftest import SCRIPT, make_project, run_build, run_lint
-from fake_art import PSD_NAME, make_psd, make_zip, md5_of
+from fake_art import PSD_NAME, make_psd, make_zip, md5_of, psd_md5_of
 
 from kataribe import art
 from kataribe.cli import main
@@ -20,7 +20,7 @@ ZIP_NAME = "素材.zip"
 PAGE = "https://example.com/art"
 
 
-def definition(archive: Path, *, md5: str | None = None, speaker: str = "ずんだもん") -> dict:
+def definition(archive: Path, *, psd_md5: str | None = None, speaker: str = "ずんだもん") -> dict:
     return {
         "id": "fake",
         "speaker": speaker,
@@ -29,8 +29,8 @@ def definition(archive: Path, *, md5: str | None = None, speaker: str = "ずん�
         "source": {
             "page": PAGE,
             "file": ZIP_NAME,
-            "md5": md5 or md5_of(archive),
             "psd": PSD_NAME,
+            "psd_md5": psd_md5 or psd_md5_of(archive),
             "credit": f"立ち絵: テスト（{speaker}）",
             "terms": [{"title": "テスト立ち絵規約", "url": "https://example.com/art-terms"}],
         },
@@ -64,7 +64,7 @@ def write_definitions(tmp_path: Path, monkeypatch, *definitions: dict) -> None:
 def write_manifest(cache: Path, item: dict, **changes) -> None:
     source = item["source"]
     (cache / item["id"]).mkdir(parents=True)
-    manifest = {"md5": source["md5"], "psd": source["psd"], "scale": item["scale"], "layers": [], **changes}
+    manifest = {"psd_md5": source["psd_md5"], "psd": source["psd"], "scale": item["scale"], "layers": [], **changes}
     (cache / item["id"] / "manifest.json").write_text(json.dumps(manifest), encoding="utf-8")
 
 
@@ -180,7 +180,8 @@ def test_assets_はネットワーク接続_zip_の展開_キャッシュへの�
         raise AssertionError("assets が禁止された処理を呼びました")
 
     monkeypatch.setattr(socket, "socket", forbidden)
-    monkeypatch.setattr(zipfile, "ZipFile", forbidden)
+    monkeypatch.setattr(zipfile.ZipFile, "extract", forbidden)
+    monkeypatch.setattr(zipfile.ZipFile, "extractall", forbidden)
 
     assert main(["assets"]) == 0
     assert speaker_lines(capsys) == ["ずんだもん: zip あり", "四国めたん: zip あり"]
@@ -414,6 +415,8 @@ def test_実際の定義は全5話者が手動配置形式で素材を同梱し�
 
     assert len(sources) == 5
     assert all("url" not in source and "password" not in source for source in sources)
+    assert all("md5" not in source for source in sources)
+    assert all(len(source.get("psd_md5", "")) == 32 for source in sources)
     assert all(source.get("file", "").endswith(".zip") for source in sources)
     assert all(source.get("psd", "").endswith(".psd") for source in sources)
     assert not [path for path in directory.rglob("*") if path.suffix.lower() in {".zip", ".psd", ".png"}]
@@ -528,3 +531,140 @@ def test_素材未配置エラーの案内文は実際に探索元を決めた�
     with pytest.raises(art.ArtError) as exc:
         art._obtain_source(item)
     assert "kataribe.output_dir" in str(exc.value) and "KATARIBE_CHAR_SOURCES" in str(exc.value)
+
+
+# ---------- ZIP ファイル名柔軟化・PSD MD5 検証・旧 manifest 互換 ----------
+
+
+def _repack_zip(dest: Path, psd_bytes: bytes, member_path: str = f"別フォルダ/{PSD_NAME}", extra: str = "repacked") -> Path:
+    with zipfile.ZipFile(dest, "w", compression=zipfile.ZIP_DEFLATED) as z:
+        z.writestr("readme.txt", extra)
+        z.writestr(member_path, psd_bytes)
+    return dest
+
+
+@pytest.mark.parametrize("placed_name", ["四国めたん立ち絵素材.zip", "四国めたん立ち絵素材2.1.zip", "renamed.zip"])
+def test_別名や再梱包の_zip_でも_中身_PSD_の_MD5_が一致すれば_assets_が_zip_ありと認識する(
+    archive, places, tmp_path, monkeypatch, capsys, placed_name
+):
+    item = definition(archive, speaker="四国めたん")
+    item["source"]["file"] = "四国めたん立ち絵素材.zip"
+    write_definitions(tmp_path, monkeypatch, item)
+    places[1].mkdir()
+    with zipfile.ZipFile(archive) as z:
+        psd_bytes = z.read(f"素材/{PSD_NAME}")
+    repacked = _repack_zip(places[1] / placed_name, psd_bytes)
+    assert md5_of(repacked) != md5_of(archive)
+
+    assert art.asset_state(item) == art.ASSET_ZIP
+    assert art._obtain_source(item) == (repacked, None)
+    assert main(["assets"]) == 0
+    assert speaker_lines(capsys) == ["四国めたん: zip あり"]
+
+
+def test_壊れた_zip_と無関係な_zip_が混在してもスキップし_無関係な_zip_の中身は読まない(archive, places, monkeypatch):
+    item = definition(archive)
+    places[1].mkdir()
+    # 壊れた ZIP（名前順で先頭に来るようにする）
+    (places[1] / "00-broken.zip").write_bytes(b"not a zip file")
+    # 対象 PSD を含まない無関係な ZIP
+    unrelated = places[1] / "01-unrelated.zip"
+    with zipfile.ZipFile(unrelated, "w") as z:
+        z.writestr("other.txt", "hello")
+        z.writestr("another.psd", b"unrelated-psd-bytes")
+    # 別名の正しい ZIP
+    valid = places[1] / "02-valid-renamed.zip"
+    shutil.copyfile(archive, valid)
+
+    opened_archives: list[Path] = []
+    real_open = zipfile.ZipFile.open
+
+    def spy_open(self, name, *args, **kwargs):
+        if self.filename is not None:
+            opened_archives.append(Path(self.filename))
+        return real_open(self, name, *args, **kwargs)
+
+    monkeypatch.setattr(zipfile.ZipFile, "open", spy_open)
+
+    assert art.asset_state(item) == art.ASSET_ZIP
+    assert art._obtain_source(item) == (valid, None)
+    assert unrelated not in opened_archives
+    assert valid in opened_archives
+
+
+def test_対象_PSD_はあるが_MD5_が不一致の_zip_は_ArtError_で拒否し_assets_で不一致を案内する(archive, places, tmp_path, monkeypatch, capsys):
+    item = definition(archive)
+    write_definitions(tmp_path, monkeypatch, item)
+    places[1].mkdir()
+    bad_bytes = b"tampered-psd-bytes"
+    bad_md5 = __import__("hashlib").md5(bad_bytes).hexdigest()
+    _repack_zip(places[1] / "wrong-content.zip", bad_bytes)
+
+    assert art.asset_state(item) == art.ASSET_MISSING
+    with pytest.raises(art.ArtError) as exc:
+        art._obtain_source(item)
+    message = str(exc.value)
+    assert item["id"] in message
+    assert bad_md5 in message
+    assert item["source"]["psd_md5"] in message
+    assert "wrong-content.zip" in message
+
+    assert main(["assets"]) == 0
+    [line] = speaker_lines(capsys)
+    assert "素材なし" in line and "wrong-content.zip" in line and "MD5" in line
+
+
+def test_展開済み_PSD_も_MD5_不一致なら拒否する(archive, places, tmp_path, monkeypatch, capsys):
+    item = definition(archive)
+    write_definitions(tmp_path, monkeypatch, item)
+    places[1].mkdir()
+    bad_psd = places[1] / PSD_NAME
+    bad_psd.write_bytes(b"corrupted-psd")
+    bad_md5 = md5_of(bad_psd)
+
+    assert art.asset_state(item) == art.ASSET_MISSING
+    with pytest.raises(art.ArtError) as exc:
+        art._obtain_source(item)
+    message = str(exc.value)
+    assert item["id"] in message
+    assert bad_md5 in message
+    assert item["source"]["psd_md5"] in message
+
+    assert main(["assets"]) == 0
+    [line] = speaker_lines(capsys)
+    assert "素材なし" in line and PSD_NAME in line and "MD5" in line
+
+
+def test_旧形式_manifest_のキャッシュ互換と_新形式への透過的な再生成(archive, places):
+    cache, _ = places
+    item = definition(archive)
+    char_dir = cache / item["id"]
+    char_dir.mkdir(parents=True)
+    legacy = {"md5": "a" * 32, "psd": item["source"]["psd"], "scale": item["scale"], "layers": []}
+    (char_dir / "manifest.json").write_text(json.dumps(legacy), encoding="utf-8")
+
+    # 1. 旧 manifest のみ（展開済み PSD 由来のキャッシュ）はキャッシュ済み扱い
+    assert art.asset_state(item) == art.ASSET_CACHED
+
+    # 2. 旧 manifest + 対象 PSD が一致する source.zip もキャッシュ済み扱い
+    shutil.copyfile(archive, char_dir / "source.zip")
+    assert art.asset_state(item) == art.ASSET_CACHED
+
+    # 3. scale が変わってキャッシュ無効になっても、source.zip の PSD MD5 が一致すれば透過的に再生成して新 manifest を書く
+    rescaled = json.loads(json.dumps(item))
+    rescaled["scale"] = 0.25
+    assert art.asset_state(rescaled) == art.ASSET_MISSING
+    _, rebuilt = art._prepare(rescaled)
+    assert rebuilt["psd_md5"] == rescaled["source"]["psd_md5"]
+    assert "md5" not in rebuilt
+    assert art.asset_state(rescaled) == art.ASSET_CACHED
+
+    # 4. 旧 manifest + 対象 PSD が不一致の source.zip はキャッシュ済みにしない
+    (char_dir / "manifest.json").write_text(json.dumps(legacy), encoding="utf-8")
+    _repack_zip(char_dir / "source.zip", b"wrong-psd")
+    assert art.asset_state(item) == art.ASSET_MISSING
+
+    # 5. 新形式 manifest で psd_md5 が違えばキャッシュ済みにしない
+    shutil.rmtree(char_dir)
+    write_manifest(cache, item, psd_md5="0" * 32)
+    assert art.asset_state(item) == art.ASSET_MISSING

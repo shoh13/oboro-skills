@@ -66,8 +66,17 @@ def md5_of(path: Path) -> str:
     return hashlib.md5(path.read_bytes()).hexdigest()
 
 
+def psd_md5_of(archive: Path, psd_name: str = PSD_NAME) -> str:
+    with zipfile.ZipFile(archive) as z:
+        for info in z.infolist():
+            if Path(info.filename).name == psd_name:
+                return hashlib.md5(z.read(info)).hexdigest()
+    raise AssertionError(f"{archive} に {psd_name} がありません")
+
+
 def write_definitions(directory: Path, archive: Path, **overrides) -> Path:
     directory.mkdir(parents=True, exist_ok=True)
+    psd_md5 = psd_md5_of(archive)
     for speaker, char_id in SPEAKERS.items():
         definition = {
             "id": char_id,
@@ -77,8 +86,8 @@ def write_definitions(directory: Path, archive: Path, **overrides) -> Path:
             "source": {
                 "page": ART_PAGE,
                 "file": archive.name,
-                "md5": md5_of(archive),
                 "psd": PSD_NAME,
+                "psd_md5": psd_md5,
                 "credit": f"立ち絵: テスト（{speaker}）",
                 "terms": [{"title": ART_TERMS_TITLE, "url": ART_TERMS_URL}],
             },
