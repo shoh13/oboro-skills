@@ -177,6 +177,7 @@ def test_素材と画像はgitで追跡されず_定義はJSONだけ():
         "src/kataribe/characters/hau.json",
         "src/kataribe/characters/metan.json",
         "src/kataribe/characters/tsumugi.json",
+        "src/kataribe/characters/tsumugi3.json",
         "src/kataribe/characters/zundamon.json",
     ]
 
