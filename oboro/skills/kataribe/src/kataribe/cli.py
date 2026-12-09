@@ -76,6 +76,7 @@ def _synthesize(project, work: Path, cache: bool = True) -> tuple[dict, bytes]:
 
 
 def build(root: Path, extras: bool = False, out: Path | None = None, cache: bool = True) -> None:
+    out = out_dir(root, out)  # 出力先が決まらなければ、台本を読む前に止まる
     try:
         project = load_project(root)
         _warn(lint_warnings(project))
@@ -96,7 +97,7 @@ def build(root: Path, extras: bool = False, out: Path | None = None, cache: bool
 
         write_output(root, write, out)
     except (ProjectError, ArtError, TtsError, AudioError, BuildError) as e:
-        if (out_dir(root, out) / "video.html").is_file():
+        if (out / "video.html").is_file():
             e.add_note(STALE_NOTICE)
         raise
 
@@ -151,12 +152,23 @@ LEGACY_MARKERS = ("video.html", "slides.pptx")
 
 
 def _resolve_out(project: Path) -> Path:
-    """--out を付けないときの出力先を決めて示す。以前の既定（<project>/out）に成果物があれば、移し方を添えて警告する（移さない）。"""
-    found = places()
-    out = found.out(project)
-    messages = [f"出力先: {out}（{LABELS[found.root_origin]}）"]
+    """--out を付けないときの出力先を決めて示す。以前の既定（<project>/out）に成果物があれば、移し方を添えて警告する（移さない）。
+
+    kataribe.output_dir がなければ BuildError で止まる。以前の既定に成果物があれば、そのことも添える。
+    """
     legacy = project / "out"
-    if any((legacy / name).is_file() for name in LEGACY_MARKERS):
+    has_legacy = any((legacy / name).is_file() for name in LEGACY_MARKERS)
+    try:
+        out = places().out(project)
+    except BuildError as e:
+        if has_legacy:
+            e.add_note(
+                f"以前の既定の出力先 {legacy} に成果物があります（このコマンドは読みも更新もしません）。"
+                f"そのまま使うときは --out {legacy} を付けてください。kataribe.output_dir を書いたあとは、警告に出る mv のコマンドで移せます"
+            )
+        raise
+    messages = [f"出力先: {out}（{LABELS['output_dir']}）"]
+    if has_legacy:
         move = f"mkdir -p {shlex.quote(str(out.parent))} && mv {shlex.quote(str(legacy))} {shlex.quote(str(out))}"
         messages.append(
             f"警告: 以前の既定の出力先 {legacy} に成果物があります。この版からは {out} を使い、{legacy} は読みも更新もしません。"
@@ -205,7 +217,7 @@ def main(argv: list[str] | None = None) -> int:
         command_parser.add_argument(
             "--out",
             type=Path,
-            help="出力先のディレクトリ（既定は <ルート>/<project の名前>-<パスから作る8文字>。ルートは oboro の設定ファイルの kataribe.output_dir、設定がなければ ~/Movies/kataribe）",
+            help="出力先のディレクトリ（既定は oboro の設定ファイルの kataribe.output_dir/<project の名前>-<パスから作る8文字>。どちらもなければ止まる）",
         )
     args = parser.parse_args(argv)
     try:

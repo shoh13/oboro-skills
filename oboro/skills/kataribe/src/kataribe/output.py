@@ -6,7 +6,7 @@ from collections.abc import Callable
 from dataclasses import dataclass
 from pathlib import Path
 
-from kataribe.config import kataribe_path
+from kataribe.config import config_path, kataribe_path
 
 
 class BuildError(Exception):
@@ -43,67 +43,80 @@ def _install(stage: Path, out: Path) -> None:
         raise
 
 
-DEFAULT_ROOT = Path("~/Movies/kataribe")
 LABELS = {
     "env": "環境変数 KATARIBE_CHAR_SOURCES",
     "char_sources": "oboro の設定ファイルの kataribe.char_sources",
     "output_dir": "oboro の設定ファイルの kataribe.output_dir",
-    "default": "既定。oboro の設定ファイルの kataribe.output_dir で変えられます",
 }
+HOW_TO_SET = (
+    "/setup-oboro で、oboro の設定ファイルに kataribe.output_dir（成果物と立ち絵素材のルート）を書いてください。"
+    "成果物だけなら、各コマンドに --out <ディレクトリ> を付けても作れます"
+)
 
 
 @dataclass(frozen=True)
 class Places:
     """成果物と立ち絵素材の置き場。
 
-    root は成果物のルート（kataribe.output_dir、なければ ~/Movies/kataribe）。素材は、上書き（環境変数
-    KATARIBE_CHAR_SOURCES、kataribe.char_sources）がなければ、同じ root の下の assets を案内先にし、root の直下も探す。
+    root は kataribe.output_dir。既定はなく、なければ None（--out のないコマンドは出力先を決めずに止まる）。
+    素材は、上書き（環境変数 KATARIBE_CHAR_SOURCES、kataribe.char_sources）がなければ root の下の assets を案内先にし、
+    root の直下も探す。上書きも root もなければ None。
     """
 
-    root: Path
-    root_origin: str  # output_dir | default
-    assets: Path  # 素材の案内先
-    assets_base: Path  # 素材を探すときのベース（上書きがなければ root）
-    assets_origin: str  # env | char_sources | output_dir | default
+    root: Path | None
+    assets: Path | None  # 素材の案内先
+    assets_base: Path | None  # 素材を探すときのベース（上書きがなければ root）
+    assets_origin: str | None  # env | char_sources | output_dir（どれもなければ None）
 
     def out(self, project: Path) -> Path:
         """--out を付けないときの出力先。<root>/<プロジェクトのディレクトリ名>-<絶対パスの SHA-256 の先頭8文字>。
 
         8文字は、名前の同じ別のプロジェクト（/a/demo と /b/demo）が、同じフォルダに解決されて互いの成果物を
-        置き換えないようにする。
+        置き換えないようにする。root がなければ、推測で出力せずに BuildError で止まる。
         """
+        if self.root is None:
+            raise BuildError(f"出力先が決まっていません（oboro の設定ファイル {config_path()} に kataribe.output_dir がなく、--out もありません）。{HOW_TO_SET}")
         project = _on_disk(project)
         return self.root / f"{project.name}-{hashlib.sha256(str(project).encode()).hexdigest()[:8]}"
 
     @property
     def separated(self) -> bool:
         """素材の置き場が、成果物のルート（直下か assets）の外にあるか。"""
+        if self.root is None or self.assets_base is None:
+            return False
         base = self.assets_base.resolve()
         return base not in (self.root.resolve(), (self.root / "assets").resolve())
 
     def note(self) -> str:
-        """両方の置き場を1行で示す（kataribe assets の最後の行）。分かれていれば警告にする。"""
+        """両方の置き場を1行で示す（kataribe assets の最後の行）。未設定か、分かれていれば、そう示す。"""
+        if self.root is None:
+            note = f"置き場: 未設定です。{HOW_TO_SET}"
+            if self.assets is not None and self.assets_origin is not None:
+                note += f"（立ち絵素材は {self.assets}。{LABELS[self.assets_origin]}）"
+            return note
         out = f"{self.root}/<プロジェクトのディレクトリ名>-<パスから作る8文字>"
         if self.separated:
+            assert self.assets_origin is not None
             return (
-                f"警告: 成果物と立ち絵素材の置き場が分かれています。成果物: {out}（{LABELS[self.root_origin]}）、"
+                f"警告: 成果物と立ち絵素材の置き場が分かれています。成果物: {out}（{LABELS['output_dir']}）、"
                 f"立ち絵素材: {self.assets}（{LABELS[self.assets_origin]}）"
             )
-        return f"置き場: 成果物 {out}、立ち絵素材 {self.assets}（{LABELS[self.root_origin]}）"
+        return f"置き場: 成果物 {out}、立ち絵素材 {self.assets}（{LABELS['output_dir']}）"
 
 
 def places() -> Places:
     """成果物と立ち絵素材の置き場を決める（全コマンドがこれを使う）。"""
-    configured = kataribe_path("output_dir")
-    root, root_origin = (configured, "output_dir") if configured is not None else (DEFAULT_ROOT.expanduser(), "default")
+    root = kataribe_path("output_dir")
     env = os.environ.get("KATARIBE_CHAR_SOURCES")
     if env:
         override, origin = Path(env).expanduser(), "env"
     else:
         override, origin = kataribe_path("char_sources"), "char_sources"
     if override is not None:
-        return Places(root, root_origin, override, override, origin)
-    return Places(root, root_origin, root / "assets", root, root_origin)
+        return Places(root, override, override, origin)
+    if root is not None:
+        return Places(root, root / "assets", root, "output_dir")
+    return Places(None, None, None, None)
 
 
 def out_dir(project: Path, out: Path | None = None) -> Path:

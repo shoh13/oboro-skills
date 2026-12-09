@@ -41,25 +41,28 @@ def cache_root() -> Path:
     return Path(configured) if configured else Path.home() / ".cache" / "kataribe" / "characters"
 
 
-def _source_roots() -> tuple[Path, Path]:
-    """(案内先, 探すときのベース)。上書きがなければ <ルート>/assets と <ルート>（kataribe.output.places）。"""
+def _source_roots() -> tuple[Path, Path] | None:
+    """(案内先, 探すときのベース)。上書きがなければ <ルート>/assets と <ルート>（kataribe.output.places）。未設定なら None。"""
     found = places()
+    if found.assets is None or found.assets_base is None:
+        return None
     return found.assets, found.assets_base
 
 
-def _source_change_hint(origin: str) -> str:
+def _source_change_hint(origin: str | None) -> str:
     if origin == "env":
         return "現在の置き場所は環境変数 KATARIBE_CHAR_SOURCES で指定されています"
     if origin == "char_sources":
         return "現在の置き場所は oboro の設定ファイルの kataribe.char_sources で指定されています（環境変数 KATARIBE_CHAR_SOURCES でも上書きできます）"
     if origin == "output_dir":
         return "現在の置き場所は oboro の設定ファイルの kataribe.output_dir から決まっています（変更は kataribe.output_dir または環境変数 KATARIBE_CHAR_SOURCES）"
-    return "置き場所は oboro の設定ファイルの kataribe.output_dir、または環境変数 KATARIBE_CHAR_SOURCES で変えられます"
+    return "置き場所は oboro の設定ファイルの kataribe.output_dir、または環境変数 KATARIBE_CHAR_SOURCES で決まります"
 
 
-def sources_root() -> Path:
-    """立ち絵素材の既定の置き場所（案内先）。"""
-    return _source_roots()[0]
+def sources_root() -> Path | None:
+    """立ち絵素材の置き場所（案内先）。未設定なら None。"""
+    roots = _source_roots()
+    return None if roots is None else roots[0]
 
 
 # ---------- 探索・検証 ----------
@@ -87,7 +90,10 @@ def _is_artifact_dir(path: Path) -> bool:
 
 
 def _zip_dirs() -> list[Path]:
-    guide, base = _source_roots()
+    roots = _source_roots()
+    if roots is None:
+        return []
+    guide, base = roots
     if guide == base:
         dirs = [guide]
         nested = guide / "assets"
@@ -169,7 +175,13 @@ def _subdirs(directory: Path, *, skip_names: set[str] = frozenset(), skip_artifa
 
 
 def _how_to_get(source: dict) -> str:
-    return f"{source['page']} から「{source['file']}」を入手して、{sources_root()} に置いてください（展開済みの「{source['psd']}」でも可）"
+    root = sources_root()
+    if root is None:
+        return (
+            f"{source['page']} から「{source['file']}」を入手してください（展開済みの「{source['psd']}」でも可）。"
+            "置き場が未設定です。/setup-oboro で oboro の設定ファイルに kataribe.output_dir を書き、その下の assets に置いてください"
+        )
+    return f"{source['page']} から「{source['file']}」を入手して、{root} に置いてください（展開済みの「{source['psd']}」でも可）"
 
 
 def _inspect_zip_psd(archive: Path, psd_name: str, expected_md5: str) -> tuple[bool, str | None]:
@@ -217,9 +229,10 @@ def _scan_psds(source: dict) -> tuple[Path | None, tuple[Path, str] | None]:
     """
     psd_name = source.get("psd")
     expected_md5 = source.get("psd_md5")
-    if not psd_name or not expected_md5:
+    roots = _source_roots()
+    if not psd_name or not expected_md5 or roots is None:
         return None, None
-    guide, base = _source_roots()
+    guide, base = roots
     candidates: list[Path] = [guide / psd_name]
     for sub in _subdirs(guide):
         candidates.append(sub / psd_name)

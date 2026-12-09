@@ -110,16 +110,18 @@ def _playwright_browsers() -> Path:
 
 @pytest.fixture(autouse=True)
 def isolated_places(tmp_path, tmp_path_factory):
-    """端末の置き場（~/Movies/kataribe）と oboro の設定ファイルを使わない。
+    """端末の HOME と oboro の設定ファイルを使わず、一時ディレクトリの kataribe.output_dir を書いた設定ファイルを使う。
 
-    HOME は tmp_path と違い、パスにテストの名前を含まない（標準エラーの「出力先: …」に出るので、名前の語が
-    出力の検査に掛からないように）。Playwright のブラウザは元の HOME の下にあるので、その場所を渡す。
-    テストの monkeypatch.undo() で戻らないように、別の MonkeyPatch で差し替える。
+    出力先のルート（kataribe.output_dir）と HOME は、tmp_path と違い、パスにテストの名前を含まない（標準エラーの
+    「出力先: …」に出るので、名前の語が出力の検査に掛からないように）。Playwright のブラウザは元の HOME の下に
+    あるので、その場所を渡す。テストの monkeypatch.undo() で戻らないように、別の MonkeyPatch で差し替える。
     """
+    config = tmp_path / "oboro-config.toml"
+    config.write_text(f'[kataribe]\noutput_dir = "{tmp_path_factory.mktemp("kataribe")}"\n', encoding="utf-8")
     with pytest.MonkeyPatch.context() as patch:
         patch.setenv("PLAYWRIGHT_BROWSERS_PATH", os.environ.get("PLAYWRIGHT_BROWSERS_PATH") or str(_playwright_browsers()))
         patch.setenv("HOME", str(tmp_path_factory.mktemp("home")))
-        patch.setenv("OBORO_CONFIG", str(tmp_path / "no-oboro-config.toml"))
+        patch.setenv("OBORO_CONFIG", str(config))
         yield
 
 

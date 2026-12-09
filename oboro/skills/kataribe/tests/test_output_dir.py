@@ -1,7 +1,7 @@
-"""成果物と立ち絵素材の置き場。どちらも1つのルート（oboro の設定ファイルの kataribe.output_dir、なければ ~/Movies/kataribe）の下に置く。
+"""成果物と立ち絵素材の置き場。どちらも1つのルート（oboro の設定ファイルの kataribe.output_dir）の下に置く。既定のルートはない。
 
 成果物は <ルート>/<プロジェクトのディレクトリ名>-<8文字>、素材は <ルート>/assets。--out は成果物だけを、
-KATARIBE_CHAR_SOURCES と kataribe.char_sources は素材だけを変える。
+KATARIBE_CHAR_SOURCES と kataribe.char_sources は素材だけを変える。ルートも --out もなければ、出力するコマンドは止まる。
 """
 import os
 import shlex
@@ -16,11 +16,12 @@ from conftest import FAKE_TTS, SCRIPT, make_project, run_build, run_shoot
 from fake_art import ZIP_NAME
 
 from kataribe.cli import main
-from kataribe.output import out_dir
+from kataribe.output import HOW_TO_SET, out_dir
 
-DEFAULT = "既定。oboro の設定ファイルの kataribe.output_dir で変えられます"
 CONFIGURED = "oboro の設定ファイルの kataribe.output_dir"
 SEPARATED = "警告: 成果物と立ち絵素材の置き場が分かれています。"
+UNSET = f"置き場: 未設定です。{HOW_TO_SET}"
+OUTPUT_COMMANDS = ["build", "slides", "shoot", "verify", "layout", "mp4"]
 
 
 def write_oboro_config(tmp_path: Path, monkeypatch, text: str) -> Path:
@@ -29,6 +30,10 @@ def write_oboro_config(tmp_path: Path, monkeypatch, text: str) -> Path:
     config.write_text(text, encoding="utf-8")
     monkeypatch.setenv("OBORO_CONFIG", str(config))
     return config
+
+
+def no_config(tmp_path: Path, monkeypatch) -> None:
+    monkeypatch.setenv("OBORO_CONFIG", str(tmp_path / "missing-config.toml"))
 
 
 def outputs(directory: Path) -> list[str]:
@@ -64,19 +69,52 @@ def art_in(tmp_path, monkeypatch, fake_art):
     return place
 
 
-def test_設定がなければ_成果物も素材も_既定のルート_Movies_kataribe_の下になる(project, art_in, capsys):
-    root = art_in(Path.home() / "Movies" / "kataribe")
+@pytest.mark.parametrize("command", OUTPUT_COMMANDS)
+def test_設定も_out_もなければ_出力するコマンドは推測で出力せず_終了コード1で止まり_設定の方法を示す(command, project, tmp_path, monkeypatch, capsys):
+    no_config(tmp_path, monkeypatch)
+
+    assert main([command, str(project)]) == 1
+
+    err = capsys.readouterr().err
+    assert err.startswith("エラー: 出力先が決まっていません（oboro の設定ファイル ")
+    assert "/setup-oboro" in err and "kataribe.output_dir" in err and "--out <ディレクトリ>" in err
+    assert "Traceback" not in err
+    assert list(Path.home().iterdir()) == []
+    assert outputs(project) == ["readings.json", "scenes.html", "script.json"]
+
+
+def test_設定がなく_以前の既定_project_out_に成果物があれば_止まるときにそれも示し_古いものには触らない(project, tmp_path, monkeypatch):
+    no_config(tmp_path, monkeypatch)
+    legacy = project / "out"
+    legacy.mkdir()
+    (legacy / "video.html").write_text("前の版", encoding="utf-8")
 
     result = run_build(project)
 
-    assert result.returncode == 0, result.stderr  # 素材は root/assets から読めた（キャッシュは空）
-    out = only_output(root, "project")
+    assert result.returncode == 1
+    assert "エラー: 出力先が決まっていません" in result.stderr
+    assert f"以前の既定の出力先 {legacy} に成果物があります" in result.stderr
+    assert f"そのまま使うときは --out {legacy} を付けてください" in result.stderr
+    assert outputs(legacy) == ["video.html"]
+    assert (legacy / "video.html").read_text(encoding="utf-8") == "前の版"
+
+
+def test_設定がなくても_out_を付ければ作れる(project, tmp_path, monkeypatch):
+    no_config(tmp_path, monkeypatch)
+    out = tmp_path / "成果物"
+
+    result = run_build(project, args=["--out", str(out)])
+
+    assert result.returncode == 0, result.stderr  # 素材は KATARIBE_CHAR_SOURCES（テスト用の素材）から読む
     assert outputs(out) == ["transcript.md", "video.html"]
-    assert f"出力先: {out}（{DEFAULT}）" in result.stderr
-    assert not (project / "out").exists()
-    assert last_assets_line(capsys) == (
-        f"置き場: 成果物 {root}/<プロジェクトのディレクトリ名>-<パスから作る8文字>、立ち絵素材 {root / 'assets'}（{DEFAULT}）"
-    )
+
+
+def test_assets_は止まらず_最後の行で置き場が未設定であることと設定の方法を示す(tmp_path, monkeypatch, fake_art, capsys):
+    no_config(tmp_path, monkeypatch)
+    assert last_assets_line(capsys) == f"{UNSET}（立ち絵素材は {fake_art['KATARIBE_CHAR_SOURCES']}。環境変数 KATARIBE_CHAR_SOURCES）"
+
+    monkeypatch.delenv("KATARIBE_CHAR_SOURCES")
+    assert last_assets_line(capsys) == UNSET
 
 
 def test_設定の_kataribe_output_dir_があれば_成果物も素材もその下になる(project, tmp_path, monkeypatch, art_in, capsys):
@@ -86,37 +124,40 @@ def test_設定の_kataribe_output_dir_があれば_成果物も素材もその�
 
     result = run_build(project)
 
-    assert result.returncode == 0, result.stderr
+    assert result.returncode == 0, result.stderr  # 素材は videos/assets から読めた（キャッシュは空）
     out = only_output(videos, "project")  # 一時ディレクトリも残らない
     assert outputs(out) == ["transcript.md", "video.html"]
     assert f"出力先: {out}（{CONFIGURED}）" in result.stderr
-    assert not (Path.home() / "Movies").exists()
+    assert not (project / "out").exists()
     assert last_assets_line(capsys) == (
         f"置き場: 成果物 {videos}/<プロジェクトのディレクトリ名>-<パスから作る8文字>、立ち絵素材 {videos / 'assets'}（{CONFIGURED}）"
     )
 
 
-def test_引数の_out_は_成果物だけを変え_素材は既定のルートから読む(project, tmp_path, art_in, capsys):
-    root = art_in(Path.home() / "Movies" / "kataribe")
+def test_引数の_out_は_成果物だけを変え_素材は設定のルートから読む(project, tmp_path, monkeypatch, art_in, capsys):
+    videos = tmp_path / "videos"
+    write_oboro_config(tmp_path, monkeypatch, f'[kataribe]\noutput_dir = "{videos}"\n')
+    art_in(videos)
     out = tmp_path / "成果物"
 
     result = run_build(project, args=["--out", str(out)])
 
-    assert result.returncode == 0, result.stderr  # 素材は root/assets から読めた
+    assert result.returncode == 0, result.stderr  # 素材は videos/assets から読めた
     assert outputs(out) == ["transcript.md", "video.html"]
-    assert outputs(root) == ["assets"]
+    assert outputs(videos) == ["assets"]
     assert "出力先:" not in result.stderr
     assert not last_assets_line(capsys).startswith(SEPARATED)
 
 
-def test_環境変数_KATARIBE_CHAR_SOURCES_は_素材だけを変え_assets_が分かれていると警告する(project, fake_art, capsys):
-    root = Path.home() / "Movies" / "kataribe"
+def test_環境変数_KATARIBE_CHAR_SOURCES_は_素材だけを変え_assets_が分かれていると警告する(project, tmp_path, monkeypatch, fake_art, capsys):
+    videos = tmp_path / "videos"
+    write_oboro_config(tmp_path, monkeypatch, f'[kataribe]\noutput_dir = "{videos}"\n')
     sources = fake_art["KATARIBE_CHAR_SOURCES"]
 
     assert run_build(project).returncode == 0
-    assert only_output(root, "project").is_dir()
+    assert only_output(videos, "project").is_dir()
     assert last_assets_line(capsys) == (
-        f"{SEPARATED}成果物: {root}/<プロジェクトのディレクトリ名>-<パスから作る8文字>（{DEFAULT}）、"
+        f"{SEPARATED}成果物: {videos}/<プロジェクトのディレクトリ名>-<パスから作る8文字>（{CONFIGURED}）、"
         f"立ち絵素材: {sources}（環境変数 KATARIBE_CHAR_SOURCES）"
     )
 
@@ -124,12 +165,11 @@ def test_環境変数_KATARIBE_CHAR_SOURCES_は_素材だけを変え_assets_が
 def test_設定の_char_sources_が別の場所なら_警告し_ルートの_assets_なら警告しない(tmp_path, monkeypatch, capsys):
     monkeypatch.delenv("KATARIBE_CHAR_SOURCES")
     elsewhere = tmp_path / "zips"
-    write_oboro_config(tmp_path, monkeypatch, f'[kataribe]\nchar_sources = "{elsewhere}"\n')
+    write_oboro_config(tmp_path, monkeypatch, f'[kataribe]\noutput_dir = "~/Movies/kataribe"\nchar_sources = "{elsewhere}"\n')
     assert last_assets_line(capsys).endswith(f"立ち絵素材: {elsewhere}（oboro の設定ファイルの kataribe.char_sources）")
 
-    # setup-oboro の表の例（output_dir なしで、既定のルートの assets を指す）は、分かれていない
-    write_oboro_config(tmp_path, monkeypatch, '[kataribe]\nchar_sources = "~/Movies/kataribe/assets"\n')
-    assert last_assets_line(capsys).startswith("置き場: ")
+    write_oboro_config(tmp_path, monkeypatch, '[kataribe]\noutput_dir = "~/Movies/kataribe"\nchar_sources = "~/Movies/kataribe/assets"\n')
+    assert last_assets_line(capsys).startswith("置き場: 成果物 ")
 
 
 def test_以前の既定の_project_out_に成果物があれば_新しい出力先に出し_移し方を警告して_古いものには触らない(project):

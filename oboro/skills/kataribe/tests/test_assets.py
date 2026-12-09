@@ -203,7 +203,7 @@ def test_実際の定義でも5人すべて手動配置として状態を出し_
     assert "wixsite.com" not in joined
 
 
-# ---------- 置き場所の決め方（KATARIBE_CHAR_SOURCES > kataribe.char_sources > kataribe.output_dir > ~/Movies/kataribe） ----------
+# ---------- 置き場所の決め方（KATARIBE_CHAR_SOURCES > kataribe.char_sources > kataribe.output_dir。既定はない） ----------
 
 
 def write_oboro_config(tmp_path: Path, monkeypatch, text: str) -> Path:
@@ -292,12 +292,20 @@ def test_優先順は_環境変数_char_sources_output_dir_既定(places, tmp_pa
 
 
 @pytest.mark.parametrize("text", [None, '[org]\ndir = "~/org"\n'], ids=["設定ファイルなし", "kataribe_の表なし"])
-def test_設定ファイルに_kataribe_がなければ_既定は_Movies_kataribe_assets(text, tmp_path, monkeypatch):
+def test_設定ファイルに_kataribe_がなければ_素材の置き場は未設定で_assets_は設定の方法を示す(text, archive, tmp_path, monkeypatch, capsys):
+    monkeypatch.setenv("KATARIBE_CHAR_CACHE", str(tmp_path / "cache"))
     monkeypatch.delenv("KATARIBE_CHAR_SOURCES", raising=False)
-    if text is not None:
+    write_definitions(tmp_path, monkeypatch, definition(archive))
+    if text is None:
+        monkeypatch.setenv("OBORO_CONFIG", str(tmp_path / "missing-config.toml"))
+    else:
         write_oboro_config(tmp_path, monkeypatch, text)
 
-    assert art.sources_root() == Path.home() / "Movies" / "kataribe" / "assets"
+    assert art.sources_root() is None
+    assert main(["assets"]) == 0
+    [line] = speaker_lines(capsys)
+    assert line.startswith("ずんだもん: 素材なし（警告: ")
+    assert "置き場が未設定です。/setup-oboro で oboro の設定ファイルに kataribe.output_dir を書き" in line
 
 
 @pytest.mark.parametrize(
@@ -526,7 +534,7 @@ def test_素材未配置エラーの案内文は実際に探索元を決めた�
         art._obtain_source(item)
     assert "kataribe.output_dir" in str(exc.value)
 
-    # 4. いずれも未設定の既定のとき
+    # 4. いずれも未設定のとき（既定の置き場はない）
     monkeypatch.setenv("OBORO_CONFIG", str(tmp_path / "missing-config.toml"))
     with pytest.raises(art.ArtError) as exc:
         art._obtain_source(item)

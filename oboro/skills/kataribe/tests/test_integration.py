@@ -128,7 +128,7 @@ def test_実機の音声でビルドした動画を_実時間で再生して検�
 
     assert result.returncode == 0, result.stdout + result.stderr
     assert result.stdout.count(": OK") == 7
-    assert result.stderr.splitlines() == [f"出力先: {out_of(project)}（既定。oboro の設定ファイルの kataribe.output_dir で変えられます）"]  # 警告はない
+    assert result.stderr.splitlines() == [f"出力先: {out_of(project)}（oboro の設定ファイルの kataribe.output_dir）"]  # 警告はない
 
 
 def test_実機のVOICEVOXに読みを問い合わせると_合成に渡す文の読みがカタカナで返る(tmp_path):

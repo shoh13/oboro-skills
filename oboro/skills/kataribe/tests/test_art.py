@@ -348,12 +348,13 @@ def test_CP932_名の_PSD_を含む別名_zip_でも認識して_build_できる
     assert "!body" in zundamon["layers"]
 
 
-def test_素材の既定の置き場所は_Movies_kataribe_assets(monkeypatch):
+def test_素材の置き場所に既定はなく_設定も上書きもなければ未設定(tmp_path, monkeypatch):
     from kataribe.art import sources_root
 
     monkeypatch.delenv("KATARIBE_CHAR_SOURCES", raising=False)
+    monkeypatch.setenv("OBORO_CONFIG", str(tmp_path / "missing-config.toml"))
 
-    assert sources_root() == Path.home() / "Movies" / "kataribe" / "assets"
+    assert sources_root() is None
 
 
 def test_choices_のグループは_星印がなくても_表情のレイヤーがnormalの同じグループのレイヤーを隠す():
