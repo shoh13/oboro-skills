@@ -7,6 +7,13 @@ if [ -d "$real_home/.cache/kataribe/characters" ]; then
   mkdir -p "$HOME/.cache/kataribe"
   cp -R "$real_home/.cache/kataribe/characters" "$HOME/.cache/kataribe/characters"
 fi
+# 出力の既定のルートは ~/Movies/kataribe で、採点が見る作業ディレクトリの外にある。--out を付けなかったときも
+# 採点できるように、ルートを作業ディレクトリの下にする（成果物は kataribe/sky-<8文字>/ に出る）。
+# 隔離された HOME のときだけ書く（この端末の設定ファイルは上書きしない）。
+if [ "$HOME" != "$real_home" ]; then
+  mkdir -p "$HOME/.config/oboro"
+  printf '[kataribe]\noutput_dir = "%s/kataribe"\n' "$PWD" > "$HOME/.config/oboro/config.toml"
+fi
 mkdir -p sky
 cat > sky/script.json <<'EOF'
 {
