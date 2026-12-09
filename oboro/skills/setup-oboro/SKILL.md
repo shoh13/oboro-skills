@@ -53,7 +53,7 @@ memo_dir = "~/repo/05_org/roam"
    - `kataribe.output_dir`：成果物と立ち絵素材を置く1つのルート。常に候補にし、利用者が設定するのは原則このキーだけにする。次の 2 つを調べて根拠にする。
      - 立ち絵素材：`printenv KATARIBE_CHAR_SOURCES`、今の設定の `kataribe.char_sources`、既定のルートの ZIP と PSD（`find ~/Movies/kataribe -maxdepth 2 \( -name '*.zip' -o -name '*.psd' \)`）。
      - 成果物：`video.html` と `slides.pptx` の場所（`mdfind -onlyin ~ -name video.html` と `mdfind -onlyin ~ -name slides.pptx`。何も返らなければ `find ~ -maxdepth 6 -path ~/Library -prune -o -name video.html -print -o -name slides.pptx -print`）。親が `out` で、その隣に `script.json` があれば以前の既定（`<project>/out`）。親の名前が `<名前>-<8文字>` なら、その上のディレクトリをルートとして使っている。
-     提案するルートは、ユーザーが指定した場所、なければいま使っているルート（`assets/` に ZIP・PSD があるディレクトリか、`<名前>-<8文字>` の成果物があるディレクトリ）、どれもなければ既定の `~/Movies/kataribe`。既定と同じ値でも書く（設定ファイルを見れば置き場がわかるようにするため）。
+     提案するルートは、ユーザーが指定した場所、なければいま使っているルート（`assets/` に ZIP・PSD があるディレクトリか、`<名前>-<8文字>` の成果物があるディレクトリ）、どれもなければ既定の `~/Movies/kataribe`。既定と同じ値でも書く（設定ファイルを見れば置き場がわかるようにするため）。下の「見つからない値は空のままにする」の例外で、何も見つからなかったときは、空だった `find` と `mdfind` の結果を根拠にし、`既定` と明記して提案する。kataribe を使わないユーザーは、手順 3 で外せる。
      成果物と素材が分かれている端末（成果物が `<project>/out` にあり、素材が `~/Movies/kataribe/assets` にある、など）では、分かれていることと、見つけたそれぞれのパスを根拠として示す。既存の成果物と素材は移さない。移す手順を示す。成果物は、設定を書いたあとの `kataribe build` が、`<project>/out` に成果物があると新しい出力先と `mv` のコマンドを警告に出すので、それに従う。素材は、ZIP か PSD を `<ルート>/assets/` に移す。
    - `kataribe.char_sources`：互換用の任意上書き。立ち絵素材をルートの外のディレクトリに分けておきたいと、ユーザーが言ったときだけ候補にし、通常は書かない。`printenv KATARIBE_CHAR_SOURCES` に値があれば、そちらが優先され、成果物と素材が分かれていると添える。
    見つからない値は空のままにして、ユーザーに聞く。使わない値は書かない。値のない節（`[destination]` など）は書かない。`org.dir` は `[org]` を書くときに必須で、決まらなければ `[org]` を書かない。ほかの値は欠けてもよい。欠けたときの動き方は、使うスキルが決める。
