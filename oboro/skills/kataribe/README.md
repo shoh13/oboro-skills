@@ -20,7 +20,7 @@
 | --- | --- |
 | 共通 | [uv](https://docs.astral.sh/uv/)（Python 3.11 以上を使う） |
 | 音声の合成（`build`） | Docker。VOICEVOX のエンジンを Docker で起動する（初回はイメージを取得する） |
-| 立ち絵の素材（`build`・`slides`） | 全5話者とも、利用者が公式配布元から入手し、成果物と同じルート（`kataribe.output_dir`、既定 `~/Movies/kataribe`）の `assets/`（または直下）に ZIP か展開済み PSD を置く（下の「立ち絵の素材」）。状態は `kataribe assets` で確かめられる |
+| 立ち絵の素材（`build`・`slides`） | 全5話者とも、利用者が公式配布元から入手し、成果物と同じルート（`kataribe.output_dir`。setup-oboro が書く）の `assets/`（または直下）に ZIP か展開済み PSD を置く（下の「立ち絵の素材」）。状態は `kataribe assets` で確かめられる |
 | スクリーンショット・再生検証・配置の検査・MP4（`shoot`・`verify`・`layout`・`mp4`） | Google Chrome。単一HTMLの音声は AAC なので、AAC を再生できない Playwright の Chromium では止まる |
 
 依存パッケージの初回の取得には `pypi.org` と `files.pythonhosted.org` への接続が要ります。`assets` はネットワークも Docker もブラウザも使いません。
@@ -100,7 +100,7 @@ UV_PROJECT_ENVIRONMENT="$HOME/.cache/kataribe/venv" uv run --frozen --project <�
 uv run --project <プラグイン> kataribe <コマンド> <project>
 ```
 
-成果物と立ち絵素材は、1つのルートの下に置きます。ルートは oboro の設定ファイル（`~/.config/oboro/config.toml`。setup-oboro が書く）の `kataribe.output_dir`、設定がなければ `~/Movies/kataribe` です。成果物（下の表の `<出力先>`）は `<ルート>/<プロジェクトのディレクトリ名>-<パスから作る8文字>`、立ち絵素材は `<ルート>/assets/` です。8 文字はプロジェクトの絶対パスから作るので、名前の同じ別のプロジェクトは別の出力先になります。各コマンドは、標準エラーに `出力先: …` を出します。
+成果物と立ち絵素材は、1つのルートの下に置きます。ルートは oboro の設定ファイル（`~/.config/oboro/config.toml`。setup-oboro が書く）の `kataribe.output_dir` です。既定のルートはありません。設定も `--out` もなければ、`build`・`slides`・`shoot`・`verify`・`layout`・`mp4` は出力せずに終了コード 1 で止まり、`/setup-oboro` で設定を書くか `--out` を付けるよう案内します。`kataribe assets` は止まらず、最後の行で未設定であることを示します。成果物（下の表の `<出力先>`）は `<ルート>/<プロジェクトのディレクトリ名>-<パスから作る8文字>`、立ち絵素材は `<ルート>/assets/` です。8 文字はプロジェクトの絶対パスから作るので、名前の同じ別のプロジェクトは別の出力先になります。各コマンドは、標準エラーに `出力先: …` を出します。
 
 `build`・`slides`・`shoot`・`verify`・`layout`・`mp4` は、`--out <ディレクトリ>` で成果物の出力先だけを変えられます。`build` で `--out` を付けたら、`shoot`・`verify`・`layout`・`mp4` にも同じ `--out` を付けます。立ち絵素材の置き場だけを変えるのは、環境変数 `KATARIBE_CHAR_SOURCES` か設定の `kataribe.char_sources` です。このとき成果物と素材が分かれるので、`kataribe assets` が最後の行で警告します。
 
@@ -161,7 +161,7 @@ open <出力先>/slides.pptx  # 出力先は slides が標準エラーに出す�
 | `KATARIBE_VOICEVOX_URL` | Docker を使わず、起動済みの VOICEVOX エンジンの URL（例: `http://127.0.0.1:50021`）を使う |
 | `KATARIBE_FFMPEG` | ffmpeg の実行ファイルを差し替える |
 | `KATARIBE_CHAR_CACHE` | 立ち絵素材のキャッシュの場所を差し替える（既定は `~/.cache/kataribe/characters`） |
-| `KATARIBE_CHAR_SOURCES` | 立ち絵素材の置き場所だけを差し替える（成果物と分かれるので、`kataribe assets` が警告する）。優先順は `KATARIBE_CHAR_SOURCES` > oboro の設定ファイル（`~/.config/oboro/config.toml`）の `kataribe.char_sources`（互換用の任意上書き） > ルート（`kataribe.output_dir`、既定 `~/Movies/kataribe`）の `assets/` と直下 |
+| `KATARIBE_CHAR_SOURCES` | 立ち絵素材の置き場所だけを差し替える（成果物と分かれるので、`kataribe assets` が警告する）。優先順は `KATARIBE_CHAR_SOURCES` > oboro の設定ファイル（`~/.config/oboro/config.toml`）の `kataribe.char_sources`（互換用の任意上書き） > ルート（`kataribe.output_dir`）の `assets/` と直下。どれもなければ未設定 |
 | `KATARIBE_SLIDES_FONT` | スライドのフォントを差し替える（既定は Google スライドで使える `Noto Sans JP`） |
 | `KATARIBE_CHAR_DEFS` | 立ち絵の定義のディレクトリを差し替える（開発・テスト用） |
 
@@ -186,7 +186,7 @@ open <出力先>/slides.pptx  # 出力先は slides が標準エラーに出す�
 | 雨晴はう | 雨晴はう公式立ち絵 v2.0 | [公式サイト](https://amehau.com/)（`雨晴はう_公式立ち絵_v2.0.zip` / `雨晴はう_公式立ち絵_v2.0.psd`） | [利用規約](https://amehau.com/rules/amehare-hau-rule) |
 | あんこもん | 坂本アヒル氏のあんこもん立ち絵素材 | [ニコニコ静画（配布案内）](https://seiga.nicovideo.jp/seiga/im11729549)（`あんこもん立ち絵素材.zip` / `あんこもん立ち絵素材.psd`） | [キャラクターガイドライン](https://zunko.jp/guideline.html) |
 
-入手した素材は、成果物と同じルート（`kataribe.output_dir`、未設定時は `~/Movies/kataribe`）の `assets/` に ZIP のまま置きます（成果物フォルダ `<プロジェクト名>-<8文字>` と衝突しません）。`<ルート>` 直下に置いた ZIP や、Safari 等で展開済みの PSD（`<ルート>/assets/`・その1階層下・`<ルート>` 直下および成果物フォルダ以外の1階層下）も自動認識します。ZIP のファイル名が配布元で変わっていても、置き場所の ZIP の中から対象の PSD を探し、中身 PSD の MD5（`psd_md5`）で同じ版かを確かめて読み込みます（ZIP が見つかる場合は展開済み PSD より優先します）。ZIP のまま配置するのが確実です（Shift-JIS/CP932 名を含む ZIP は CLI 展開で文字化けしうるため、展開する場合は Finder / アーカイブユーティリティを使用してください）。置き場所は `KATARIBE_CHAR_SOURCES` または `kataribe.char_sources`（互換用の任意上書き）でも差し替えられます。一度キャッシュに入れば、配置した素材は消して構いません。
+入手した素材は、成果物と同じルート（`kataribe.output_dir`）の `assets/` に ZIP のまま置きます（成果物フォルダ `<プロジェクト名>-<8文字>` と衝突しません）。`<ルート>` 直下に置いた ZIP や、Safari 等で展開済みの PSD（`<ルート>/assets/`・その1階層下・`<ルート>` 直下および成果物フォルダ以外の1階層下）も自動認識します。ZIP のファイル名が配布元で変わっていても、置き場所の ZIP の中から対象の PSD を探し、中身 PSD の MD5（`psd_md5`）で同じ版かを確かめて読み込みます（ZIP が見つかる場合は展開済み PSD より優先します）。ZIP のまま配置するのが確実です（Shift-JIS/CP932 名を含む ZIP は CLI 展開で文字化けしうるため、展開する場合は Finder / アーカイブユーティリティを使用してください）。置き場所は `KATARIBE_CHAR_SOURCES` または `kataribe.char_sources`（互換用の任意上書き）でも差し替えられます。一度キャッシュに入れば、配置した素材は消して構いません。
 
 話者ごとの状態（`キャッシュ済み`・`zip あり`・`PSD あり`・`素材なし`）は、次で確かめられます。ネットワークに接続せず、zip の展開もキャッシュへの書き込みもしません。
 

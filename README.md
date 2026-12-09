@@ -35,7 +35,7 @@ codex plugin add oboro@oboro-skills
 - 場所は `~/.config/oboro/config.toml`（環境変数 `OBORO_CONFIG` があればそのパス）。
 - `/setup-oboro`（Codex では `$setup-oboro`）が端末を調べ、確かめてから書きます。パスと名前だけを書き、秘密の値は書きません。各キーの上には、意味と使うスキルをコメントで書きます。
 - これを読むのは、org-file-conventions（`[org]`）、adr-recorder（`[destination]`）、kataribe（`[kataribe]`）です。
-- 値がないときの動きはスキルごとに違います。org-file-conventions は、決まったパスを読みに行かずに、設定するか尋ねます。adr-recorder は、指示ファイルやルールのページが示す保存先を先に使い、設定はそれがない端末の既定にだけ使います。どちらもなければ、これまでどおり尋ねます。kataribe は、成果物と立ち絵素材を 1 つのルート（`kataribe.output_dir`、なければ `~/Movies/kataribe`）の下に置きます。成果物は `<ルート>/<プロジェクトのディレクトリ名>-<パスから作る8文字>`（名前の同じ別のプロジェクトが互いの成果物を上書きしないように、絶対パスから作る識別子を足す）、立ち絵素材は `<ルート>/assets/`（と直下）です。コマンドの `--out` は成果物だけを、`KATARIBE_CHAR_SOURCES` と `kataribe.char_sources`（互換用の任意上書き）は素材だけを変えます。素材だけを変えて置き場が分かれると、`kataribe assets` が警告します。
+- 値がないときの動きはスキルごとに違います。org-file-conventions は、決まったパスを読みに行かずに、設定するか尋ねます。adr-recorder は、指示ファイルやルールのページが示す保存先を先に使い、設定はそれがない端末の既定にだけ使います。どちらもなければ、これまでどおり尋ねます。kataribe は、成果物と立ち絵素材を 1 つのルート（`kataribe.output_dir`）の下に置きます。既定のルートはなく、設定もコマンドの `--out` もなければ、出力するコマンドは止まって設定の方法を示します。成果物は `<ルート>/<プロジェクトのディレクトリ名>-<パスから作る8文字>`（名前の同じ別のプロジェクトが互いの成果物を上書きしないように、絶対パスから作る識別子を足す）、立ち絵素材は `<ルート>/assets/`（と直下）です。コマンドの `--out` は成果物だけを、`KATARIBE_CHAR_SOURCES` と `kataribe.char_sources`（互換用の任意上書き）は素材だけを変えます。素材だけを変えて置き場が分かれると、`kataribe assets` が警告します。
 
 ## 変えるとき
 
