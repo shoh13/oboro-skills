@@ -1,4 +1,4 @@
-from kataribe.definitions import art_credits, art_terms, load_definitions
+from kataribe.definitions import art_credits, art_terms, load_versions
 
 # 声のクレジット。台本で使えるのは、ここにあり、かつ立ち絵の定義もある話者（allowed_voices）。
 VOICES: dict[str, str] = {
@@ -25,7 +25,7 @@ _VOICE_TERMS: dict[str, tuple[tuple[str, str], ...]] = {
 
 def allowed_voices() -> tuple[str, ...]:
     """台本で使える声。声と立ち絵の定義の両方がそろった話者だけ（VOICES の順）。"""
-    defined = load_definitions()
+    defined = load_versions()
     return tuple(voice for voice in VOICES if voice in defined)
 
 

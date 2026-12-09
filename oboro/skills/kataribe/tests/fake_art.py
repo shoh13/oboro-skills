@@ -23,8 +23,8 @@ FACES = {
     },
     "angry": {"layers": ["!brow/*down"]},
 }
-# 素材にあるが、どの表情でも使わないレイヤー
-UNUSED = ["!eye/*wink"]
+# 素材にあるが、どの表情でも使わないレイヤー。!tail と !tail:flipx は、左右反転の試験で base に足して使う
+UNUSED = ["!eye/*wink", "!tail", "!tail:flipx"]
 
 
 def make_psd(path: Path) -> None:
@@ -48,6 +48,8 @@ def make_psd(path: Path) -> None:
         for i, name in enumerate(names):
             group.append(pixel(name, (40 * i, 100, 200, 255), (10, 4), 5 + i, 10 + 2 * i))
         psd.append(group)
+    psd.append(pixel("!tail", (250, 0, 0, 255), (6, 6), 30, 2))
+    psd.append(pixel("!tail:flipx", (0, 0, 250, 255), (6, 6), 4, 2))
     psd.save(path)
 
 
