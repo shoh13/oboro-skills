@@ -52,16 +52,18 @@ def test_同梱の定義を使った動画クレジットと規約に立ち絵�
         "https://zunko.jp/con_ongen_kiyaku.html",
         "https://zunko.jp/guideline.html",
     ]
+    # 春日部つむぎは、どの版の素材もなければ、priority の大きい 3.0（坂本アヒルさん）の定義を使う
     assert video_credits(("雨晴はう", "春日部つむぎ")) == [
         "VOICEVOX:雨晴はう",
         "VOICEVOX:春日部つむぎ",
         "立ち絵: 雨晴はう公式立ち絵 v2.0",
-        "立ち絵: 春日部つくし（春日部つむぎ公式立ち絵素材）",
+        "立ち絵: 坂本アヒル",
     ]
     assert [url for _, url in video_terms_links(("雨晴はう", "春日部つむぎ"))] == [
         "https://voicevox.hiroshiba.jp/term/",
         "https://amehau.com/rules/amehare-hau-rule",
         "https://tsumugi-official.studio.site/rule",
+        "https://tachie.net/w/z7PAuEP0Pi",
     ]
 
 

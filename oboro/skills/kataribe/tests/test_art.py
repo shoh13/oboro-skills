@@ -177,12 +177,14 @@ def test_素材と画像はgitで追跡されず_定義はJSONだけ():
         "src/kataribe/characters/hau.json",
         "src/kataribe/characters/metan.json",
         "src/kataribe/characters/tsumugi.json",
+        "src/kataribe/characters/tsumugi3.json",
         "src/kataribe/characters/zundamon.json",
     ]
 
 
 def test_同梱の定義は_5人の話者に9つの表情と3段階の口を持つ(monkeypatch):
     from kataribe.art import load_definitions
+    from kataribe.definitions import load_versions
 
     monkeypatch.delenv("KATARIBE_CHAR_DEFS", raising=False)
 
@@ -191,7 +193,7 @@ def test_同梱の定義は_5人の話者に9つの表情と3段階の口を持�
     assert sorted(definitions) == sorted(["ずんだもん", "四国めたん", "春日部つむぎ", "雨晴はう", "あんこもん"])
     assert definitions["四国めたん"]["side"] == "left"
     assert definitions["ずんだもん"]["side"] == "right"
-    for definition in definitions.values():
+    for definition in (d for versions in load_versions().values() for d in versions):  # 使わない版も確かめる
         assert list(definition["faces"]) == FACES
         assert len(definition["faces"]["normal"]["mouth"]) == 3
         source = definition["source"]

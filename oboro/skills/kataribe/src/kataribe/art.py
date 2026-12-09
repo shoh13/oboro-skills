@@ -23,7 +23,7 @@ from pathlib import Path, PurePosixPath
 from typing import Any
 
 from kataribe.config import kataribe_path
-from kataribe.definitions import load_definitions
+from kataribe.definitions import load_definitions, load_versions
 from kataribe.project import Project
 
 DEFAULT_FACE = "normal"
@@ -473,6 +473,11 @@ def asset_state(definition: dict) -> str:
     return _inspect_asset(definition)[0]
 
 
+def has_asset(definition: dict) -> bool:
+    """この版の素材（キャッシュ、zip、PSD）が手元にあるか。版を選ぶ load_definitions が使う。"""
+    return asset_state(definition) != ASSET_MISSING
+
+
 def _missing_guide(source: dict, mismatched: tuple[Path, str] | None = None) -> str:
     guide = _how_to_get(source)
     if mismatched is not None:
@@ -484,31 +489,41 @@ def _missing_guide(source: dict, mismatched: tuple[Path, str] | None = None) -> 
     return guide
 
 
-def asset_report(definitions: dict[str, dict] | None = None) -> list[str]:
-    """話者ごとに1行で、素材の状態を返す。素材なしの行には、取得手順の警告を含める。"""
-    definitions = load_definitions() if definitions is None else definitions
+def asset_report() -> list[str]:
+    """素材の状態を1行ずつ返す。素材なしの行には、取得手順の警告を含める。
+
+    版が複数ある話者は、版ごとに1行を出し、使う版の行に印を付ける。
+    """
+    chosen = load_definitions()
     lines = []
-    for speaker, definition in definitions.items():
-        state, mismatched = _inspect_asset(definition)
-        if state == ASSET_MISSING:
-            lines.append(f"{speaker}: {state}（警告: {_missing_guide(definition['source'], mismatched)}）")
-        else:
-            lines.append(f"{speaker}: {state}")
+    for speaker, versions in load_versions().items():
+        for definition in versions:
+            state, mismatched = _inspect_asset(definition)
+            label = speaker if len(versions) == 1 else f"{speaker}（{definition['edition']}）"
+            if state == ASSET_MISSING:
+                lines.append(f"{label}: {state}（警告: {_missing_guide(definition['source'], mismatched)}）")
+            elif len(versions) > 1 and definition["id"] == chosen[speaker]["id"]:
+                lines.append(f"{label}: {state}（この版を使います）")
+            else:
+                lines.append(f"{label}: {state}")
     return lines
 
 
-def asset_warnings(project: Project, definitions: dict[str, dict] | None = None) -> list[str]:
-    """台本で使う話者のうち、素材なしの話者についての警告（lint が出す）。"""
-    definitions = load_definitions() if definitions is None else definitions
+def asset_warnings(project: Project) -> list[str]:
+    """台本で使う話者のうち、どの版の素材もない話者についての警告（lint が出す）。"""
+    versions = load_versions()
     warnings = []
     for voice in project.voices:
-        if voice not in definitions:
+        if voice not in versions:
             continue
-        state, mismatched = _inspect_asset(definitions[voice])
-        if state == ASSET_MISSING:
-            warnings.append(
-                f"警告: 話者「{voice}」の立ち絵素材がありません（build は失敗します）。{_missing_guide(definitions[voice]['source'], mismatched)}"
-            )
+        guides = []
+        for definition in versions[voice]:
+            state, mismatched = _inspect_asset(definition)
+            if state != ASSET_MISSING:
+                break
+            guides.append(_missing_guide(definition["source"], mismatched))
+        else:
+            warnings.append(f"警告: 話者「{voice}」の立ち絵素材がありません（build は失敗します）。{'。または、'.join(guides)}")
     return warnings
 
 
@@ -581,6 +596,25 @@ def used_faces(project: Project, definitions: dict[str, dict] | None = None) -> 
     return used
 
 
+FLIPX = ":flipx"
+
+
+def _flipped(path: str, paths: set[str]) -> str:
+    """左右反転して描くときに、path の代わりに使うレイヤー（PSDTool の「:flipx」）。
+
+    PSDTool は、同じ階層に「名前」と「名前:flipx」があれば、左右反転の表示で「名前:flipx」を使い、そのうえで
+    画像全体を反転する（https://oov.github.io/psdtool/manual.html#original-feature-flip）。グループに付いたものは、
+    中の同じ名前のレイヤーに替える。サイドテールやほくろのように、反転しても同じ側に出す部品に使われる。
+    """
+    names: list[str] = []
+    for name in path.split("/"):
+        candidate = "/".join([*names, name + FLIPX])
+        if any(p == candidate or p.startswith(candidate + "/") for p in paths):
+            name += FLIPX
+        names.append(name)
+    return "/".join(names)
+
+
 def _sides(definitions: list[dict]) -> list[str]:
     """立ち位置。定義の side を使い、2人が同じ側なら、後から出た人を反対側に置く（話者は2人まで）。"""
     sides = [definition["side"] for definition in definitions]
@@ -605,6 +639,19 @@ def build_cast(project: Project) -> list[dict]:
         missing = sorted(wanted - set(by_path))
         if missing:
             raise ArtError(f"立ち絵の定義のレイヤーが素材にありません（{definition['id']}）: {', '.join(missing)}")
+        base = list(definition["base"])
+        if side == definition["facing"]:  # プレーヤーとスライドは、この立ち絵を左右反転して描く（cast.js の mirrored）
+            paths = set(by_path)
+
+            def flip(path: str) -> str:
+                return _flipped(path, paths)
+
+            base = [flip(p) for p in base]
+            resolved = {
+                name: {"layers": [flip(p) for p in f["layers"]], "mouth": [flip(p) for p in f["mouth"]], "blink": f["blink"] and flip(f["blink"])}
+                for name, f in resolved.items()
+            }
+            wanted = {flip(p) for p in wanted}
         layers = {}
         for layer in manifest["layers"]:  # 重ねる順を保つ
             if layer["path"] in wanted:
@@ -623,7 +670,7 @@ def build_cast(project: Project) -> list[dict]:
                 "color": definition.get("color", "#888888"),
                 "side": side,
                 "facing": definition["facing"],
-                "base": definition["base"],
+                "base": base,
                 "faces": resolved,
                 "layers": layers,
             }

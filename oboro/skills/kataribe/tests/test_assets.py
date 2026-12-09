@@ -195,8 +195,15 @@ def test_実際の定義でも5人すべて手動配置として状態を出し_
     assert main(["assets"]) == 0
 
     out = speaker_lines(capsys)
-    assert [line.split(":")[0] for line in out] == ["あんこもん", "雨晴はう", "四国めたん", "春日部つむぎ", "ずんだもん"]
-    assert sum(": 素材なし" in line for line in out) == 5
+    assert [line.split(":")[0] for line in out] == [
+        "あんこもん",
+        "雨晴はう",
+        "四国めたん",
+        "春日部つむぎ（坂本アヒル 3.0）",
+        "春日部つむぎ（公式 v2.0）",
+        "ずんだもん",
+    ]
+    assert sum(": 素材なし" in line for line in out) == 6
     joined = "\n".join(out)
     assert "自動取得" not in joined
     assert "getuploader.com" not in joined
@@ -413,7 +420,7 @@ def test_実際の定義は全5話者が手動配置形式で素材を同梱し�
     directory = Path(art.__file__).parent / "characters"
     sources = [json.loads(path.read_text(encoding="utf-8"))["source"] for path in sorted(directory.glob("*.json"))]
 
-    assert len(sources) == 5
+    assert len(sources) == 6  # 春日部つむぎは 3.0 と公式 v2.0 の2つの版
     assert all("url" not in source and "password" not in source for source in sources)
     assert all("md5" not in source for source in sources)
     assert all(len(source.get("psd_md5", "")) == 32 for source in sources)
