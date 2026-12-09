@@ -134,9 +134,9 @@ def test_状態は_キャッシュ_zip_PSD_の優先順で決まる(archive, pla
 
 
 def speaker_lines(capsys) -> list[str]:
-    """assets の出力のうち、話者ごとの行（最後の行は出力先の既定）。"""
+    """assets の出力のうち、話者ごとの行（最後の行は成果物と素材の置き場）。"""
     lines = capsys.readouterr().out.splitlines()
-    assert lines[-1].startswith("出力先の既定: ")
+    assert lines[-1].startswith(("置き場: ", "警告: 成果物と立ち絵素材の置き場が分かれています。"))
     return lines[:-1]
 
 

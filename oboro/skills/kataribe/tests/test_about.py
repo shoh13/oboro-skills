@@ -1,7 +1,7 @@
 import json
 
 import pytest
-from conftest import SCRIPT, make_project, run_build
+from conftest import SCRIPT, make_project, out_of, run_build
 from fake_art import ART_TERMS_URL
 
 VOICEVOX_TERMS = "https://voicevox.hiroshiba.jp/term/"
@@ -12,7 +12,7 @@ def open_page(browser, project):
     assert run_build(project).returncode == 0
     page = browser.new_page()
     page.set_default_timeout(5000)
-    page.goto((project / "out" / "video.html").as_uri())
+    page.goto((out_of(project) / "video.html").as_uri())
     return page
 
 
@@ -119,7 +119,7 @@ def test_descriptionが空白だけのとき_説明の部分は出ず_エラー�
     assert built.returncode == 0, built.stderr
     assert "description" not in built.stderr
     page = browser.new_page()
-    page.goto((project / "out" / "video.html").as_uri())
+    page.goto((out_of(project) / "video.html").as_uri())
 
     assert about_part(page, "description") is None
     assert "説明" not in (page.inner_text("#kataribe-about"))

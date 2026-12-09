@@ -9,6 +9,8 @@ from fake_art import fake_art_env
 from fake_voicevox import engine  # noqa: F401  偽の VOICEVOX エンジン（フィクスチャ）
 from playwright.sync_api import sync_playwright
 
+from kataribe.output import out_dir
+
 FAKE_TTS = Path(__file__).parent / "fake_tts.py"
 SECONDS_PER_CHAR = 0.02
 
@@ -97,10 +99,33 @@ def isolated_tts_cache(tmp_path, monkeypatch):
     monkeypatch.setenv("KATARIBE_TTS_CACHE", str(tmp_path / "tts-cache"))
 
 
+def _playwright_browsers() -> Path:
+    """Playwright が既定でブラウザを入れる場所（HOME の下）。"""
+    if sys.platform == "darwin":
+        return Path.home() / "Library" / "Caches" / "ms-playwright"
+    if sys.platform == "win32":
+        return Path(os.environ.get("LOCALAPPDATA", Path.home())) / "ms-playwright"
+    return Path(os.environ.get("XDG_CACHE_HOME") or Path.home() / ".cache") / "ms-playwright"
+
+
 @pytest.fixture(autouse=True)
-def isolated_oboro_config(tmp_path, monkeypatch):
-    # 端末の oboro の設定ファイル（~/.config/oboro/config.toml）の [kataribe] を読まない
-    monkeypatch.setenv("OBORO_CONFIG", str(tmp_path / "no-oboro-config.toml"))
+def isolated_places(tmp_path, tmp_path_factory):
+    """端末の置き場（~/Movies/kataribe）と oboro の設定ファイルを使わない。
+
+    HOME は tmp_path と違い、パスにテストの名前を含まない（標準エラーの「出力先: …」に出るので、名前の語が
+    出力の検査に掛からないように）。Playwright のブラウザは元の HOME の下にあるので、その場所を渡す。
+    テストの monkeypatch.undo() で戻らないように、別の MonkeyPatch で差し替える。
+    """
+    with pytest.MonkeyPatch.context() as patch:
+        patch.setenv("PLAYWRIGHT_BROWSERS_PATH", os.environ.get("PLAYWRIGHT_BROWSERS_PATH") or str(_playwright_browsers()))
+        patch.setenv("HOME", str(tmp_path_factory.mktemp("home")))
+        patch.setenv("OBORO_CONFIG", str(tmp_path / "no-oboro-config.toml"))
+        yield
+
+
+def out_of(project: Path) -> Path:
+    """--out を付けないときの出力先（kataribe が使うのと同じ解決）。"""
+    return out_dir(project)
 
 
 @pytest.fixture
@@ -132,7 +157,7 @@ def player(browser, project):
     assert run_build(project).returncode == 0
     page = browser.new_page()
     page.set_default_timeout(5000)
-    page.goto((project / "out" / "video.html").as_uri())
+    page.goto((out_of(project) / "video.html").as_uri())
     page.wait_for_function("document.getElementById('kataribe-audio').readyState >= 1")
     yield page
     page.close()

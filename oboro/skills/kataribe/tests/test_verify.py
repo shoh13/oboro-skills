@@ -4,7 +4,7 @@ import sys
 from types import SimpleNamespace
 
 import pytest
-from conftest import SCRIPT, make_project, run_build, run_verify
+from conftest import SCRIPT, make_project, out_of, run_build, run_verify
 from test_appearance import SCRIPT_4
 
 SCENES_WITH_TIMED = """\
@@ -41,7 +41,7 @@ def results(project, end_margin=10.0):
 
 
 def tamper(project, old, new):
-    html = project / "out" / "video.html"
+    html = out_of(project) / "video.html"
     text = html.read_text(encoding="utf-8")
     assert old in text, old
     html.write_text(text.replace(old, new, 1), encoding="utf-8")

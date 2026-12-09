@@ -4,10 +4,10 @@ import subprocess
 from pathlib import Path
 
 import pytest
-from conftest import SCRIPT, make_project, run_build, run_lint
+from conftest import SCRIPT, make_project, out_of, run_build, run_lint
 from fake_art import UNUSED, fake_art_env
 
-STALE = "前回の out/ は古いままです"
+STALE = "出力先の前回の video.html は古いままです"
 REPO = Path(__file__).resolve().parents[1]
 FACES = ["normal", "smile", "surprised", "troubled", "jito", "panic", "think", "angry", "cry"]
 
@@ -19,7 +19,7 @@ def smile_script():
 
 
 def cast_of(project):
-    html = (project / "out" / "video.html").read_text(encoding="utf-8")
+    html = (out_of(project) / "video.html").read_text(encoding="utf-8")
     found = re.search(r'<script type="application/json" id="kataribe-cast">(.*?)</script>', html, re.S)
     assert found, "video.html に立ち絵のデータがない"
     return json.loads(found.group(1))
@@ -92,7 +92,7 @@ def test_掛け合いでは_使った話者ごとに_台本に出た順で立ち
 def test_素材の取得_検証_合成に失敗したら_buildは失敗し_前回のoutを残す(tmp_path, name, overrides, keyword):
     project = make_project(tmp_path / "p")
     assert run_build(project, extra_env=fake_art_env(tmp_path / "good")).returncode == 0
-    before = (project / "out" / "video.html").read_bytes()
+    before = (out_of(project) / "video.html").read_bytes()
     broken = fake_art_env(tmp_path / "broken", **overrides)
 
     result = run_build(project, extra_env=broken)
@@ -101,7 +101,7 @@ def test_素材の取得_検証_合成に失敗したら_buildは失敗し_前�
     assert keyword in result.stderr
     assert STALE in result.stderr
     assert "Traceback" not in result.stderr
-    assert (project / "out" / "video.html").read_bytes() == before
+    assert (out_of(project) / "video.html").read_bytes() == before
     assert not list(Path(broken["KATARIBE_CHAR_CACHE"]).rglob("manifest.json"))  # 壊れたキャッシュを残さない
 
 
@@ -111,7 +111,7 @@ def test_初回のbuildで素材の取得に失敗したら_outを作らない(t
     result = run_build(project, extra_env=fake_art_env(tmp_path / "art", psd_md5="0" * 32))
 
     assert result.returncode == 1
-    assert not (project / "out").exists()
+    assert not out_of(project).exists()
 
 
 def test_定義にない表情の名前は_buildが場所を示して失敗する(tmp_path):

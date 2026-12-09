@@ -1,4 +1,5 @@
 import argparse
+import shlex
 import sys
 import tempfile
 from pathlib import Path
@@ -14,7 +15,7 @@ from kataribe.extras import write_extras
 from kataribe.layout import check_layout
 from kataribe.mouth import mouth_levels
 from kataribe.mp4 import DEFAULT_FPS, DEFAULT_SIZE, FPS_CHOICES, SIZES, make_mp4
-from kataribe.output import BuildError, configured_out, default_out_note, out_dir, write_output
+from kataribe.output import LABELS, BuildError, out_dir, places, write_output
 from kataribe.project import ProjectError, accent_words, load_project
 from kataribe.readcheck import ReadingCheckError, check_readings, format_rows, row_speed_warnings, row_split_warnings
 from kataribe.reading import spoken_text
@@ -31,7 +32,7 @@ def _warn(messages: list[str]) -> None:
         print(message, file=sys.stderr)
 
 
-STALE_NOTICE = "前回の out/ は古いままです（今回の台本は反映されていません）"
+STALE_NOTICE = "出力先の前回の video.html は古いままです（今回の台本は反映されていません）"
 MAX_HTML_BYTES = 16 * 1024 * 1024
 
 
@@ -143,7 +144,26 @@ def run_layout(root: Path, out: Path | None = None) -> int:
 
 
 def assets() -> None:
-    print("\n".join([*asset_report(), default_out_note()]))
+    print("\n".join([*asset_report(), places().note()]))
+
+
+LEGACY_MARKERS = ("video.html", "slides.pptx")
+
+
+def _resolve_out(project: Path) -> Path:
+    """--out を付けないときの出力先を決めて示す。以前の既定（<project>/out）に成果物があれば、移し方を添えて警告する（移さない）。"""
+    found = places()
+    out = found.out(project)
+    messages = [f"出力先: {out}（{LABELS[found.root_origin]}）"]
+    legacy = project / "out"
+    if any((legacy / name).is_file() for name in LEGACY_MARKERS):
+        move = f"mkdir -p {shlex.quote(str(out.parent))} && mv {shlex.quote(str(legacy))} {shlex.quote(str(out))}"
+        messages.append(
+            f"警告: 以前の既定の出力先 {legacy} に成果物があります。この版からは {out} を使い、{legacy} は読みも更新もしません。"
+            f"移すときは、{out} がない状態で `{move}`（そのまま使い続けるときは --out {legacy}）"
+        )
+    _warn(messages)
+    return out
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -163,7 +183,7 @@ def main(argv: list[str] | None = None) -> int:
         "readings", help="合成に渡す文の読みと音声の長さを、台本の行と並べて表示する（VOICEVOX の音声クエリ。音声は作らない）"
     )
     readings_parser.add_argument("project", type=Path)
-    slides_parser = commands.add_parser("slides", help="地の文と立ち絵のテロップで進む PowerPoint のスライド（out/slides.pptx）を作る（音声なし）")
+    slides_parser = commands.add_parser("slides", help="地の文と立ち絵のテロップで進む PowerPoint のスライド（slides.pptx）を作る（音声なし）")
     slides_parser.add_argument("project", type=Path)
     shoot_parser = commands.add_parser("shoot", help="シーンごとのスクリーンショットを撮る")
     shoot_parser.add_argument("project", type=Path)
@@ -183,14 +203,14 @@ def main(argv: list[str] | None = None) -> int:
     mp4_parser.add_argument("--fps", type=int, choices=FPS_CHOICES, default=DEFAULT_FPS)
     for command_parser in (build_parser, slides_parser, shoot_parser, verify_parser, layout_parser, mp4_parser):
         command_parser.add_argument(
-            "--out", type=Path, help="出力先のディレクトリ（既定は oboro の設定ファイルの kataribe.output_dir/<project の名前>-<パスから作る8文字>、設定がなければ <project>/out）"
+            "--out",
+            type=Path,
+            help="出力先のディレクトリ（既定は <ルート>/<project の名前>-<パスから作る8文字>。ルートは oboro の設定ファイルの kataribe.output_dir、設定がなければ ~/Movies/kataribe）",
         )
     args = parser.parse_args(argv)
     try:
         if hasattr(args, "out") and args.out is None:
-            args.out = configured_out(args.project)
-            if args.out is not None:
-                _warn([f"出力先: {args.out}（oboro の設定ファイルの kataribe.output_dir）"])
+            args.out = _resolve_out(args.project)
         if args.command == "assets":
             assets()
         elif args.command == "lint":

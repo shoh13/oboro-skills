@@ -6,7 +6,7 @@ import sys
 from pathlib import Path
 
 import pytest
-from conftest import make_project, run_build, run_lint
+from conftest import make_project, out_of, run_build, run_lint
 from pptx import Presentation
 from pptx.oxml.ns import qn
 
@@ -73,7 +73,7 @@ def built(tmp_path) -> Presentation:
     project = make_slides(tmp_path / "p")
     result = run_slides(project, "slides")
     assert result.returncode == 0, result.stderr
-    return Presentation(str(project / "out" / "slides.pptx"))
+    return Presentation(str(out_of(project) / "slides.pptx"))
 
 
 def test_slidesは_音声を合成せず_readingsとscenesがなくても_slides_pptxを作る(tmp_path):
@@ -82,7 +82,7 @@ def test_slidesは_音声を合成せず_readingsとscenesがなくても_slides
     result = run_slides(project, "slides")
 
     assert result.returncode == 0, result.stderr
-    assert sorted(p.name for p in (project / "out").iterdir()) == ["slides.pptx"]
+    assert sorted(p.name for p in out_of(project).iterdir()) == ["slides.pptx"]
 
 
 def test_表紙と_台本の1行ごとに1枚と_クレジットのスライドができる(tmp_path):
@@ -190,13 +190,13 @@ def test_シーンにtitleがなければ_章の題名を見出しにする(tmp_
 def test_slidesは_動画の出力に触らない(tmp_path):
     project = make_project(tmp_path / "p")
     assert run_build(project).returncode == 0
-    video = (project / "out" / "video.html").read_bytes()
+    video = (out_of(project) / "video.html").read_bytes()
 
     result = run_slides(project, "slides")
 
     assert result.returncode == 0, result.stderr
-    assert (project / "out" / "video.html").read_bytes() == video
-    assert (project / "out" / "slides.pptx").is_file()
+    assert (out_of(project) / "video.html").read_bytes() == video
+    assert (out_of(project) / "slides.pptx").is_file()
 
 
 def test_地の文は動画のlintでは_slidesでだけ使えると示して失敗する(tmp_path):
@@ -234,7 +234,7 @@ def test_lint_slidesは_長いコメントと_詰め込みすぎた地の文を�
     assert result.returncode == 0, result.stderr
     assert "s1-1〜s1-2: 同じ解説へのコメントが多く" in result.stderr
     assert "s1-3: 地の文が長く、1枚に収まりません" in result.stderr
-    assert not (project / "out").exists()
+    assert not out_of(project).exists()
 
 
 def test_コメントが多すぎてテロップが帯に入らなければ_かたまりの範囲を示して警告する(tmp_path):
@@ -253,7 +253,7 @@ def test_強調は太字の別の色になり_記号は残らない(tmp_path):
     script["chapters"][0]["scenes"][0]["lines"][0]["text"] = "ここが**大事**です"
     project = make_slides(tmp_path / "p", script)
     assert run_slides(project, "slides").returncode == 0
-    slide = Presentation(str(project / "out" / "slides.pptx")).slides[1]
+    slide = Presentation(str(out_of(project) / "slides.pptx")).slides[1]
 
     shape = next(s for s in slide.shapes if s.name == "地の文 1")
     runs = shape.text_frame.paragraphs[0].runs
@@ -280,7 +280,7 @@ def test_scenes_htmlの図は_行ごとの状態で撮って置き_画像ファ�
     result = run_slides(project, "slides")
 
     assert result.returncode == 0, result.stderr
-    prs = Presentation(str(project / "out" / "slides.pptx"))
+    prs = Presentation(str(out_of(project) / "slides.pptx"))
     diagrams = [next((s for s in slide.shapes if s.name == "図"), None) for slide in prs.slides]
     assert [d is not None for d in diagrams] == [False, True, True, True, True, True, False, False, False]
     blobs = [d.image.blob for d in diagrams if d is not None]
@@ -312,7 +312,7 @@ def test_動画でも_scenes_htmlの画像ファイルを埋め込む(tmp_path):
     result = run_build(project)
 
     assert result.returncode == 0, result.stderr
-    html = (project / "out" / "video.html").read_text(encoding="utf-8")
+    html = (out_of(project) / "video.html").read_text(encoding="utf-8")
     assert '<img src="data:image/png;base64,' in html
     assert "figures/dot.png" not in html
 
@@ -336,7 +336,7 @@ def test_図と地の文は_解説の領域からはみ出さず_見た目の枠
     Image.new("RGB", (20, 20), (255, 0, 0)).save(project / "figures" / "dot.png")
     (project / "scenes.html").write_text(DIAGRAM_SCENES, encoding="utf-8")
     assert run_slides(project, "slides").returncode == 0
-    prs = Presentation(str(project / "out" / "slides.pptx"))
+    prs = Presentation(str(out_of(project) / "slides.pptx"))
 
     assert PANEL[3] > CONTENT_AREA[3]  # 見た目の枠は、解説の領域より下まで（立ち絵の頭とテロップの上にかかる）
     for slide in list(prs.slides)[1:-1]:
@@ -355,5 +355,5 @@ def test_slidesは_outを指定すると_そのディレクトリにslides_pptx�
 
     assert result.returncode == 0, result.stderr
     assert sorted(p.name for p in out.iterdir()) == ["slides.pptx"]
-    assert not (project / "out").exists()
+    assert not out_of(project).exists()
     assert [p.name for p in out.parent.iterdir()] == ["スライド"]  # 一時ディレクトリが残らない

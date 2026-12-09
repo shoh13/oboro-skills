@@ -22,8 +22,8 @@ import zlib
 from pathlib import Path, PurePosixPath
 from typing import Any
 
-from kataribe.config import kataribe_path
 from kataribe.definitions import load_definitions
+from kataribe.output import places
 from kataribe.project import Project
 
 DEFAULT_FACE = "normal"
@@ -41,35 +41,10 @@ def cache_root() -> Path:
     return Path(configured) if configured else Path.home() / ".cache" / "kataribe" / "characters"
 
 
-def default_output_root() -> Path:
-    return Path.home() / "Movies" / "kataribe"
-
-
-def _source_roots_with_origin() -> tuple[Path, Path, str]:
-    """(案内・優先探索ディレクトリ, /kataribe ベースディレクトリ, 設定元) を返す。
-
-    優先順: 環境変数 KATARIBE_CHAR_SOURCES、oboro の設定ファイルの kataribe.char_sources（既存互換の任意上書き）、
-    kataribe.output_dir、既定の ~/Movies/kataribe。
-    kataribe.output_dir または既定を使うときは、成果物フォルダ（<project>-<8文字>）と衝突しない <ルート>/assets を
-    案内先としつつ、<ルート> 直下も自動認識する。
-    """
-    configured = os.environ.get("KATARIBE_CHAR_SOURCES")
-    if configured:
-        path = Path(configured).expanduser()
-        return path, path, "env"
-    override = kataribe_path("char_sources")
-    if override is not None:
-        return override, override, "char_sources"
-    output_root = kataribe_path("output_dir")
-    if output_root is not None:
-        return output_root / "assets", output_root, "output_dir"
-    base = default_output_root()
-    return base / "assets", base, "default"
-
-
 def _source_roots() -> tuple[Path, Path]:
-    guide, base, _ = _source_roots_with_origin()
-    return guide, base
+    """(案内先, 探すときのベース)。上書きがなければ <ルート>/assets と <ルート>（kataribe.output.places）。"""
+    found = places()
+    return found.assets, found.assets_base
 
 
 def _source_change_hint(origin: str) -> str:
@@ -288,8 +263,7 @@ def _obtain_source(definition: dict) -> tuple[Path | None, Path | None]:
         raise ArtError(
             f"立ち絵素材の PSD の MD5 が一致しません（{definition['id']} / {path.name}）: {got}、期待は {source['psd_md5']}"
         )
-    _, _, origin = _source_roots_with_origin()
-    raise ArtError(f"立ち絵素材が見つかりません。{_how_to_get(source)}（{_source_change_hint(origin)}）")
+    raise ArtError(f"立ち絵素材が見つかりません。{_how_to_get(source)}（{_source_change_hint(places().assets_origin)}）")
 
 
 def _extract_psd(archive: Path, psd_name: str, dest: Path, expected_md5: str | None = None) -> None:
