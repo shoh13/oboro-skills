@@ -1,6 +1,9 @@
 import json
+import os
 import re
 import subprocess
+import sys
+import tempfile
 from pathlib import Path
 
 import pytest
@@ -18,6 +21,16 @@ def smile_script():
     return script
 
 
+def art_leftovers() -> set[str]:
+    """書き出しに使う一時ディレクトリのうち、残っているもの。"""
+    return {path.name for path in Path(tempfile.gettempdir()).glob("kataribe-art-*")}
+
+
+def old_cache() -> Path:
+    """以前の版がキャッシュを置いていた場所。"""
+    return Path.home() / ".cache" / "kataribe" / "characters"
+
+
 def cast_of(project):
     html = (out_of(project) / "video.html").read_text(encoding="utf-8")
     found = re.search(r'<script type="application/json" id="kataribe-cast">(.*?)</script>', html, re.S)
@@ -25,7 +38,7 @@ def cast_of(project):
     return json.loads(found.group(1))
 
 
-def test_初回のbuildで素材を取得して_使う表情のレイヤーだけを埋め込み_2回目はキャッシュを使う(tmp_path):
+def test_buildは素材から使う表情のレイヤーだけを埋め込み_素材を消すと次のbuildは失敗する(tmp_path):
     env = fake_art_env(tmp_path / "art")
     project = make_project(tmp_path / "p", script=smile_script())
 
@@ -49,11 +62,31 @@ def test_初回のbuildで素材を取得して_使う表情のレイヤーだ�
     assert (body["w"], body["h"]) == (20, 30)  # 40x60 を scale 0.5 で縮小
     assert body["src"].startswith("data:image/png;base64,")
 
-    (tmp_path / "art" / "assets" / "fake-art.zip").unlink()
+    (tmp_path / "art" / "assets" / "fake-art.zip").unlink()  # キャッシュを持たないので、素材は置いたままにする
     second = run_build(project, extra_env=env)
 
-    assert second.returncode == 0, second.stderr
-    assert cast_of(project) == [zundamon]
+    assert second.returncode == 1
+    assert "立ち絵素材が見つかりません" in second.stderr
+
+
+def test_キャッシュがなくても_build_と_slides_は毎回素材から書き出し_キャッシュも書き出した画像も残さない(tmp_path):
+    env = fake_art_env(tmp_path / "art")
+    project = make_project(tmp_path / "p", script=smile_script())
+    before = art_leftovers()
+
+    assert run_build(project, extra_env=env).returncode == 0
+    first = cast_of(project)
+    assert run_build(project, extra_env=env).returncode == 0  # 2回目も素材から書き出し、同じ結果になる
+    assert cast_of(project) == first
+    slides = make_project(tmp_path / "s", script=smile_script(), scenes="")
+    result = subprocess.run(
+        [sys.executable, "-m", "kataribe", "slides", str(slides)], capture_output=True, text=True, env={**os.environ, **env}
+    )
+    assert result.returncode == 0, result.stderr
+    assert (out_of(slides) / "slides.pptx").is_file()
+
+    assert not old_cache().exists()
+    assert art_leftovers() == before
 
 
 def test_表情の一部だけを持つ表情は_残りをnormalから引き継ぐ(tmp_path):
@@ -102,7 +135,7 @@ def test_素材の取得_検証_合成に失敗したら_buildは失敗し_前�
     assert STALE in result.stderr
     assert "Traceback" not in result.stderr
     assert (out_of(project) / "video.html").read_bytes() == before
-    assert not list(Path(broken["KATARIBE_CHAR_CACHE"]).rglob("manifest.json"))  # 壊れたキャッシュを残さない
+    assert not old_cache().exists()
 
 
 def test_初回のbuildで素材の取得に失敗したら_outを作らない(tmp_path):
@@ -135,7 +168,7 @@ def test_lintは素材を取得しない(tmp_path, monkeypatch):
     result = run_lint(project)
 
     assert result.returncode == 0, result.stderr
-    assert not Path(env["KATARIBE_CHAR_CACHE"]).exists()
+    assert not old_cache().exists()
 
 
 def test_グループの不透明度は_書き出すレイヤーの透明度に掛けられる(tmp_path):
@@ -159,13 +192,20 @@ def test_グループの不透明度は_書き出すレイヤーの透明度に�
     assert alpha == (128, 128)
 
 
-def test_キャッシュの既定の場所は_リポジトリの外のユーザーのキャッシュ(monkeypatch):
-    from kataribe.art import cache_root
+def test_書き出しは_wanted_のレイヤーだけ(tmp_path):
+    from PIL import Image
+    from psd_tools import PSDImage
+    from psd_tools.api.layers import PixelLayer
 
-    monkeypatch.delenv("KATARIBE_CHAR_CACHE", raising=False)
+    from kataribe.art import _export_layers
 
-    assert cache_root() == Path.home() / ".cache" / "kataribe" / "characters"
-    assert REPO not in cache_root().parents
+    psd = PSDImage.new("RGBA", (8, 8))
+    for name in ("a", "b"):
+        psd.append(PixelLayer.frompil(Image.new("RGBA", (8, 8), (255, 0, 0, 255)), psd, name))
+    psd.save(tmp_path / "a.psd")
+
+    assert [layer["path"] for layer in _export_layers(tmp_path / "a.psd", 1.0, tmp_path / "out", {"b"})] == ["b"]
+    assert len(list((tmp_path / "out" / "layers").iterdir())) == 1
 
 
 def test_素材と画像はgitで追跡されず_定義はJSONだけ():
@@ -240,7 +280,6 @@ def manual_definition(tmp_path, file="fake-art.zip", *, create_zip: bool = True)
     (definitions / "fake-manual.json").write_text(json.dumps(definition, ensure_ascii=False), encoding="utf-8")
     return {
         "KATARIBE_CHAR_DEFS": str(definitions),
-        "KATARIBE_CHAR_CACHE": str(tmp_path / "cache"),
         "KATARIBE_CHAR_SOURCES": str(tmp_path / "downloads"),
     }
 
@@ -336,7 +375,6 @@ def test_CP932_名の_PSD_を含む別名_zip_でも認識して_build_できる
     (definitions / "fake-cp932.json").write_text(json.dumps(definition, ensure_ascii=False), encoding="utf-8")
     env = {
         "KATARIBE_CHAR_DEFS": str(definitions),
-        "KATARIBE_CHAR_CACHE": str(tmp_path / "cache"),
         "KATARIBE_CHAR_SOURCES": str(downloads),
     }
 

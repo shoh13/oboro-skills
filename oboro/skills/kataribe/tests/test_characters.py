@@ -1,4 +1,5 @@
 import json
+from pathlib import Path
 
 import pytest
 from conftest import SCRIPT, make_project, out_of, run_build, run_lint, seek
@@ -199,7 +200,7 @@ def test_定義にない表情は_lintが素材を取得せずに_場所と使�
     assert "chapters[0].scenes[0].lines[1].expression「sleepy」" in result.stderr
     assert "使える表情: normal, smile, angry" in result.stderr
     assert "Traceback" not in result.stderr
-    assert not (tmp_path / "art" / "cache").exists()
+    assert not (Path.home() / ".cache" / "kataribe" / "characters").exists()
 
 
 def test_定義で同じ側の2人は_後から出た人が反対側に立つ(browser, tmp_path):

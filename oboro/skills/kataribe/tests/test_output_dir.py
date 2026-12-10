@@ -56,12 +56,11 @@ def last_assets_line(capsys) -> str:
 
 @pytest.fixture
 def art_in(tmp_path, monkeypatch, fake_art):
-    """素材の zip を root/assets だけに置く（環境変数の上書きを外し、キャッシュも空にして、build に root から読ませる）。"""
+    """素材の zip を root/assets だけに置く（環境変数の上書きを外し、build に root から読ませる）。"""
     session_zip = Path(fake_art["KATARIBE_CHAR_SOURCES"]) / ZIP_NAME
 
     def place(root: Path) -> Path:
         monkeypatch.delenv("KATARIBE_CHAR_SOURCES", raising=False)
-        monkeypatch.setenv("KATARIBE_CHAR_CACHE", str(tmp_path / "char-cache"))
         (root / "assets").mkdir(parents=True)
         shutil.copy(session_zip, root / "assets" / ZIP_NAME)
         return root
@@ -124,7 +123,7 @@ def test_設定の_kataribe_output_dir_があれば_成果物も素材もその�
 
     result = run_build(project)
 
-    assert result.returncode == 0, result.stderr  # 素材は videos/assets から読めた（キャッシュは空）
+    assert result.returncode == 0, result.stderr  # 素材は videos/assets から読めた
     out = only_output(videos, "project")  # 一時ディレクトリも残らない
     assert outputs(out) == ["transcript.md", "video.html"]
     assert f"出力先: {out}（{CONFIGURED}）" in result.stderr
