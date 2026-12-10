@@ -1,17 +1,17 @@
 # kataribe
 
-台本（`script.json`）と画面（`scenes.html`）から、VOICEVOX のキャラクター2人（ずんだもんと四国めたんなど）の掛け合いの解説動画を作るプラグインです。字幕・シーン・章・立ち絵が、音声の実際の長さに合わせて切り替わる単一HTML（`out/video.html`）を出力します。MP4 も作れます。
+台本（`script.json`）と画面（`scenes.html`）から、VOICEVOX のキャラクター2人（ずんだもんと四国めたんなど）の掛け合いの解説動画を作るプラグインです。字幕・シーン・章・立ち絵が、音声の実際の長さに合わせて切り替わる単一HTML（`video.html`）を出力します。MP4 も作れます。
 
 音声は VOICEVOX（ずんだもん・四国めたん・春日部つむぎ・雨晴はう・あんこもん）で合成します。立ち絵は、話している人の表情と口パク、まばたきがあります。
 
 ## できること
 
-- `out/video.html`: 単一HTMLの動画プレーヤー。再生・再生位置のシークバー（モバイル幅ではボタンがアイコンに替わる）・再生速度の切替（0.5〜2倍）・章バー・文字起こし・概要欄つき。2人の立ち絵が、行ごとに表情を変え、話している人の口が音声に合わせて動き、ときどきまばたきする。音声は AAC で埋め込み、16 MiB まで（立ち絵ありで約30分）。
-- `out/transcript.md`: 文字起こし。
-- `out/slides.pptx`（`slides`）: 音声なしの PowerPoint のスライド。地の文の解説に、2人が表情を変えながら、バラエティ番組のテロップのような大きな文字でコメントしていく。台本の1行が1枚。
-- `out/extras/`（`build --extras`）: MP4化向けの音声、字幕（VTT）、タイムライン、利用条件。
-- `out/frames/`（`shoot`）: シーンごとのスクリーンショット。行ごとに撮る指定（`--at full`・`--at changes`）の画像は `out/frames/full/`・`out/frames/changes/`。
-- `out/mp4/video.mp4`（`mp4`）: 画面と字幕を焼き込んだ MP4。
+- `<出力先>/video.html`: 単一HTMLの動画プレーヤー。再生・再生位置のシークバー（モバイル幅ではボタンがアイコンに替わる）・再生速度の切替（0.5〜2倍）・章バー・文字起こし・概要欄つき。2人の立ち絵が、行ごとに表情を変え、話している人の口が音声に合わせて動き、ときどきまばたきする。音声は AAC で埋め込み、16 MiB まで（立ち絵ありで約30分）。
+- `<出力先>/transcript.md`: 文字起こし。
+- `<出力先>/slides.pptx`（`slides`）: 音声なしの PowerPoint のスライド。地の文の解説に、2人が表情を変えながら、バラエティ番組のテロップのような大きな文字でコメントしていく。台本の1行が1枚。
+- `<出力先>/extras/`（`build --extras`）: MP4化向けの音声、字幕（VTT）、タイムライン、利用条件。
+- `<出力先>/frames/`（`shoot`）: シーンごとのスクリーンショット。行ごとに撮る指定（`--at full`・`--at changes`）の画像は `<出力先>/frames/full/`・`<出力先>/frames/changes/`。
+- `<出力先>/mp4/video.mp4`（`mp4`）: 画面と字幕を焼き込んだ MP4。
 - 台本の検査（`lint`）と、再生の検証（`verify`。字幕・シーン・章・行単位の出現・進行変数・立ち絵の表情と口の7項目）。
 
 ## 必要なもの
@@ -20,7 +20,7 @@
 | --- | --- |
 | 共通 | [uv](https://docs.astral.sh/uv/)（Python 3.11 以上を使う） |
 | 音声の合成（`build`） | Docker。VOICEVOX のエンジンを Docker で起動する（初回はイメージを取得する） |
-| 立ち絵の素材（`build`・`slides`） | 全5話者とも、利用者が公式配布元から入手し、成果物の保存場所（`kataribe.output_dir`、既定 `~/Movies/kataribe`）の `assets/`（または直下）に ZIP か展開済み PSD を置く（下の「立ち絵の素材」）。状態は `kataribe assets` で確かめられる |
+| 立ち絵の素材（`build`・`slides`） | 全5話者とも、利用者が公式配布元から入手し、成果物と同じルート（`kataribe.output_dir`。setup-oboro が書く）の `assets/`（または直下）に ZIP か展開済み PSD を置く（下の「立ち絵の素材」）。状態は `kataribe assets` で確かめられる |
 | スクリーンショット・再生検証・配置の検査・MP4（`shoot`・`verify`・`layout`・`mp4`） | Google Chrome。単一HTMLの音声は AAC なので、AAC を再生できない Playwright の Chromium では止まる |
 
 依存パッケージの初回の取得には `pypi.org` と `files.pythonhosted.org` への接続が要ります。`assets` はネットワークも Docker もブラウザも使いません。
@@ -100,26 +100,28 @@ UV_PROJECT_ENVIRONMENT="$HOME/.cache/kataribe/venv" uv run --frozen --project <�
 uv run --project <プラグイン> kataribe <コマンド> <project>
 ```
 
-`build`・`slides`・`shoot`・`verify`・`layout`・`mp4` は、`--out <ディレクトリ>` で出力先を変えられます。付けなければ、oboro の設定ファイル（`~/.config/oboro/config.toml`。setup-oboro が書く）の `kataribe.output_dir` の下の `<プロジェクトのディレクトリ名>-<パスから作る8文字>`、設定がなければ `<project>/out` です（下の表の `out/` はこの出力先です）。8 文字はプロジェクトの絶対パスから作るので、名前の同じ別のプロジェクトは別の出力先になります。設定から決めたときは、標準エラーに `出力先: …` を出します。`build` で `--out` を付けたら、`shoot`・`verify`・`layout`・`mp4` にも同じ `--out` を付けます。
+成果物と立ち絵素材は、1つのルートの下に置きます。ルートは oboro の設定ファイル（`~/.config/oboro/config.toml`。setup-oboro が書く）の `kataribe.output_dir` です。既定のルートはありません。設定も `--out` もなければ、`build`・`slides`・`shoot`・`verify`・`layout`・`mp4` は出力せずに終了コード 1 で止まり、`/setup-oboro` で設定を書くか `--out` を付けるよう案内します。`kataribe assets` は止まらず、最後の行で未設定であることを示します。成果物（下の表の `<出力先>`）は `<ルート>/<プロジェクトのディレクトリ名>-<パスから作る8文字>`、立ち絵素材は `<ルート>/assets/` です。8 文字はプロジェクトの絶対パスから作るので、名前の同じ別のプロジェクトは別の出力先になります。各コマンドは、標準エラーに `出力先: …` を出します。
+
+`build`・`slides`・`shoot`・`verify`・`layout`・`mp4` は、`--out <ディレクトリ>` で成果物の出力先だけを変えられます。`build` で `--out` を付けたら、`shoot`・`verify`・`layout`・`mp4` にも同じ `--out` を付けます。立ち絵素材の置き場だけを変えるのは、環境変数 `KATARIBE_CHAR_SOURCES` か設定の `kataribe.char_sources` です。このとき成果物と素材が分かれるので、`kataribe assets` が最後の行で警告します。
 
 | コマンド | 内容 |
 | --- | --- |
-| `build <project>` | 音声を合成して `out/video.html` と `out/transcript.md` を作る。行ごとの音声はキャッシュ（`~/.cache/kataribe/tts`）にあれば合成しない。`--extras` を付けると副産物も作る。`--no-cache` でキャッシュを使わない |
+| `build <project>` | 音声を合成して `<出力先>/video.html` と `<出力先>/transcript.md` を作る。行ごとの音声はキャッシュ（`~/.cache/kataribe/tts`）にあれば合成しない。`--extras` を付けると副産物も作る。`--no-cache` でキャッシュを使わない |
 | `lint <project> [--slides]` | 台本と画面を検査する。音声は合成しない。`--slides` はスライドの台本として検査する |
-| `assets` | 話者ごとの立ち絵素材の状態（`キャッシュ済み`・`zip あり`・`PSD あり`・`素材なし`）と、`--out` を付けないときの出力先を表示する。ネットワークに接続せず、zip の展開もキャッシュへの書き込みもしない |
+| `assets` | 話者ごとの立ち絵素材の状態（`zip あり`・`PSD あり`・`素材なし`）と、最後の行に成果物と立ち絵素材の置き場（分かれていれば警告、未設定ならその旨）を表示する。ネットワークに接続せず、zip の展開も書き出しもしない |
 | `readings <project>` | 合成に渡す文の読みと、置き換えた `readings.json` の項目と、音声クエリから計算した音声の長さを、行ごとに台本の表示文と並べて表示し、字幕の表示速度の超過（7.5 字/秒）を警告する。VOICEVOX の音声クエリを使い、音声は作らない（Docker が要る）。`scenes.html` はなくてよい。読みが正しいことは保証しない（手順は [読みと字幕の速度](references/readings.md) の「読みを確かめる」） |
-| `slides <project>` | 地の文とコメントで進む PowerPoint のスライド `out/slides.pptx` を作る。音声は合成しない |
-| `shoot <project> [--at start\|mid\|end\|full\|changes]` | 各シーンのスクリーンショットを `out/frames/` に撮る（先に `build`）。`full` は要素が消える直前の行と最後の行を、`changes` は見た目が変わる行をすべて撮る |
-| `verify <project>` | `out/video.html` を実時間で再生し、7項目（字幕・シーン・章・行単位の出現・進行変数・立ち絵の表情と口など）を検証する（先に `build`） |
+| `slides <project>` | 地の文とコメントで進む PowerPoint のスライド `<出力先>/slides.pptx` を作る。音声は合成しない |
+| `shoot <project> [--at start\|mid\|end\|full\|changes]` | 各シーンのスクリーンショットを `<出力先>/frames/` に撮る（先に `build`）。`full` は要素が消える直前の行と最後の行を、`changes` は見た目が変わる行をすべて撮る |
+| `verify <project>` | `<出力先>/video.html` を実時間で再生し、7項目（字幕・シーン・章・行単位の出現・進行変数・立ち絵の表情と口など）を検証する（先に `build`） |
 | `layout <project>` | 各シーンの表示が最も多い行で、図のステージからのはみ出しと、立ち絵との重なりを測る。問題があれば終了コード1（先に `build`） |
-| `mp4 <project> [--size 1280x720\|1920x1080] [--fps 24\|30\|60]` | `out/mp4/video.mp4` を作る（先に `build --extras`） |
+| `mp4 <project> [--size 1280x720\|1920x1080] [--fps 24\|30\|60]` | `<出力先>/mp4/video.mp4` を作る（先に `build --extras`） |
 
 典型的な流れ:
 
 ```sh
 uv run --project <プラグイン> kataribe lint <project>
 uv run --project <プラグイン> kataribe build <project>
-open <出力先>/video.html  # 出力先は build が標準エラーに出す「出力先: …」のパス。その行がなければ <project>/out
+open <出力先>/video.html  # 出力先は build が標準エラーに出す「出力先: …」のパス（--out を付けたときはその値）
 ```
 
 MP4 まで作るときは、`build --extras` で副産物を作ってから `mp4` を実行します。
@@ -129,7 +131,7 @@ uv run --project <プラグイン> kataribe build <project> --extras
 uv run --project <プラグイン> kataribe mp4 <project>
 ```
 
-`build` が失敗したときは、前回の `out/` をそのまま残します。`out/` は、全部作り終えてから置き換えます。`out/video.html` が16 MiBを超えるときも、`build` は失敗します。
+`build` が失敗したときは、出力先の前回の成果物をそのまま残します。出力先は、全部作り終えてから置き換えます。`<出力先>/video.html` が16 MiBを超えるときも、`build` は失敗します。
 
 ## スライド
 
@@ -145,7 +147,7 @@ uv run --project <プラグイン> kataribe mp4 <project>
 ```sh
 uv run --project <プラグイン> kataribe lint <project> --slides
 uv run --project <プラグイン> kataribe slides <project>
-open <出力先>/slides.pptx  # 出力先は slides が標準エラーに出す「出力先: …」のパス。その行がなければ <project>/out
+open <出力先>/slides.pptx  # 出力先は slides が標準エラーに出す「出力先: …」のパス（--out を付けたときはその値）
 ```
 
 詳しい規則は [スライドの手順](references/slides.md) を見てください。
@@ -158,14 +160,13 @@ open <出力先>/slides.pptx  # 出力先は slides が標準エラーに出す�
 | `KATARIBE_TTS_CACHE` | 行ごとの音声のキャッシュの置き場所（既定は `~/.cache/kataribe/tts`）。`off` で無効 |
 | `KATARIBE_VOICEVOX_URL` | Docker を使わず、起動済みの VOICEVOX エンジンの URL（例: `http://127.0.0.1:50021`）を使う |
 | `KATARIBE_FFMPEG` | ffmpeg の実行ファイルを差し替える |
-| `KATARIBE_CHAR_CACHE` | 立ち絵素材のキャッシュの場所を差し替える（既定は `~/.cache/kataribe/characters`） |
-| `KATARIBE_CHAR_SOURCES` | 立ち絵素材の置き場所を差し替える。優先順は `KATARIBE_CHAR_SOURCES` > oboro の設定ファイル（`~/.config/oboro/config.toml`）の `kataribe.char_sources`（互換用の任意上書き） > `kataribe.output_dir`（`assets/` と直下） > 既定 `~/Movies/kataribe`（`assets/` と直下） |
+| `KATARIBE_CHAR_SOURCES` | 立ち絵素材の置き場所だけを差し替える（成果物と分かれるので、`kataribe assets` が警告する）。優先順は `KATARIBE_CHAR_SOURCES` > oboro の設定ファイル（`~/.config/oboro/config.toml`）の `kataribe.char_sources`（互換用の任意上書き） > ルート（`kataribe.output_dir`）の `assets/` と直下。どれもなければ未設定 |
 | `KATARIBE_SLIDES_FONT` | スライドのフォントを差し替える（既定は Google スライドで使える `Noto Sans JP`） |
 | `KATARIBE_CHAR_DEFS` | 立ち絵の定義のディレクトリを差し替える（開発・テスト用） |
 
 ## 利用条件
 
-音声を配るときは、`out/extras/TERMS.txt`（`build --extras` で作られる）を必ず添えてください。`video.html`・`TERMS.txt`・`mp4` には使った声と立ち絵のクレジットおよび利用規約リンクを、`slides.pptx` には立ち絵のクレジットおよび利用規約リンクを出力します。キャラクターの規約は、使った話者のぶんだけ載せます。
+音声を配るときは、`<出力先>/extras/TERMS.txt`（`build --extras` で作られる）を必ず添えてください。`video.html`・`TERMS.txt`・`mp4` には使った声と立ち絵のクレジットおよび利用規約リンクを、`slides.pptx` には立ち絵のクレジットおよび利用規約リンクを出力します。キャラクターの規約は、使った話者のぶんだけ載せます。
 
 - VOICEVOX ソフトウェア利用規約（`https://voicevox.hiroshiba.jp/term/`）
 - 東北ずん子・ずんだもんプロジェクト 音源利用規約・キャラクターガイドライン（ずんだもん・四国めたん・あんこもん）
@@ -184,15 +185,15 @@ open <出力先>/slides.pptx  # 出力先は slides が標準エラーに出す�
 | 雨晴はう | 雨晴はう公式立ち絵 v2.0 | [公式サイト](https://amehau.com/)（`雨晴はう_公式立ち絵_v2.0.zip` / `雨晴はう_公式立ち絵_v2.0.psd`） | [利用規約](https://amehau.com/rules/amehare-hau-rule) |
 | あんこもん | 坂本アヒル氏のあんこもん立ち絵素材 | [ニコニコ静画（配布案内）](https://seiga.nicovideo.jp/seiga/im11729549)（`あんこもん立ち絵素材.zip` / `あんこもん立ち絵素材.psd`） | [キャラクターガイドライン](https://zunko.jp/guideline.html) |
 
-入手した素材は、成果物の保存場所（`kataribe.output_dir`、未設定時は `~/Movies/kataribe`）の `assets/` に ZIP のまま置きます（成果物フォルダ `<プロジェクト名>-<8文字>` と衝突しません）。`<ルート>` 直下に置いた ZIP や、Safari 等で展開済みの PSD（`<ルート>/assets/`・その1階層下・`<ルート>` 直下および成果物フォルダ以外の1階層下）も自動認識します。ZIP のファイル名が配布元で変わっていても、置き場所の ZIP の中から対象の PSD を探し、中身 PSD の MD5（`psd_md5`）で同じ版かを確かめて読み込みます（ZIP が見つかる場合は展開済み PSD より優先します）。ZIP のまま配置するのが確実です（Shift-JIS/CP932 名を含む ZIP は CLI 展開で文字化けしうるため、展開する場合は Finder / アーカイブユーティリティを使用してください）。置き場所は `KATARIBE_CHAR_SOURCES` または `kataribe.char_sources`（互換用の任意上書き）でも差し替えられます。一度キャッシュに入れば、配置した素材は消して構いません。
+入手した素材は、成果物と同じルート（`kataribe.output_dir`）の `assets/` に ZIP のまま置きます（成果物フォルダ `<プロジェクト名>-<8文字>` と衝突しません）。`<ルート>` 直下に置いた ZIP や、Safari 等で展開済みの PSD（`<ルート>/assets/`・その1階層下・`<ルート>` 直下および成果物フォルダ以外の1階層下）も自動認識します。ZIP のファイル名が配布元で変わっていても、置き場所の ZIP の中から対象の PSD を探し、中身 PSD の MD5（`psd_md5`）で同じ版かを確かめて読み込みます（ZIP が見つかる場合は展開済み PSD より優先します）。ZIP のまま配置するのが確実です（Shift-JIS/CP932 名を含む ZIP は CLI 展開で文字化けしうるため、展開する場合は Finder / アーカイブユーティリティを使用してください）。置き場所は `KATARIBE_CHAR_SOURCES` または `kataribe.char_sources`（互換用の任意上書き）でも差し替えられます。`build` と `slides` は実行のたびに素材から台本で使うレイヤーを書き出すので（キャッシュは持ちません）、素材は置いたままにしてください。消すと `build` と `slides` は失敗します。
 
-話者ごとの状態（`キャッシュ済み`・`zip あり`・`PSD あり`・`素材なし`）は、次で確かめられます。ネットワークに接続せず、zip の展開もキャッシュへの書き込みもしません。
+話者ごとの状態（`zip あり`・`PSD あり`・`素材なし`）は、次で確かめられます。ネットワークに接続せず、zip の展開も書き出しもしません。
 
 ```sh
 uv run kataribe assets
 ```
 
-`build` と `slides` は素材をリポジトリの外のキャッシュに置き、生成物（`video.html` / `slides.pptx`）へ立ち絵由来の PNG 画像を埋め込みます。素材の再配布は許されていないので、素材と書き出した画像は git にもスキルの配布物にも共有用の zip にも入れず、生成物を外部へ共有・公開する際は各素材の規約に反しないか確認してください。特に春日部つむぎ公式立ち絵 v2.0 は動画以外の営利目的利用が禁止されているため、同立ち絵を含む `slides.pptx` の営利利用はできません。立ち絵を含む成果物の利用は各素材・キャラクターの利用規約に従ってください（[東北ずん子・ずんだもんプロジェクト キャラクターガイドライン](https://zunko.jp/guideline.html)、[春日部つむぎ利用規約](https://tsumugi-official.studio.site/rule)、[雨晴はう利用規約](https://amehau.com/rules/amehare-hau-rule)）。
+`build` と `slides` は素材から書き出した PNG 画像を一時ディレクトリに置いて生成物（`video.html` / `slides.pptx`）へ埋め込み、終わったら消します。素材の再配布は許されていないので、素材と書き出した画像は git にもスキルの配布物にも共有用の zip にも入れず、生成物を外部へ共有・公開する際は各素材の規約に反しないか確認してください。特に春日部つむぎ公式立ち絵 v2.0 は動画以外の営利目的利用が禁止されているため、同立ち絵を含む `slides.pptx` の営利利用はできません。立ち絵を含む成果物の利用は各素材・キャラクターの利用規約に従ってください（[東北ずん子・ずんだもんプロジェクト キャラクターガイドライン](https://zunko.jp/guideline.html)、[春日部つむぎ利用規約](https://tsumugi-official.studio.site/rule)、[雨晴はう利用規約](https://amehau.com/rules/amehare-hau-rule)）。
 
 ## 開発
 
@@ -213,7 +214,7 @@ uv run pytest -m "not integration" # Docker の VOICEVOX を使うテストを�
 - `src/kataribe/readcheck.py`: `readings`。合成に渡す文と、置き換えた辞書の項目と、エンジンの読みと、アクセントと、計算した音声の長さを、行ごとに並べ、片仮名語の区切りを警告する。
 - `src/kataribe/ttscache.py`: 行ごとの音声のキャッシュ。
 - `src/kataribe/layout.py`: `layout`。図のはみ出しと立ち絵との重なりの測定（測定はブラウザ、判定は Python の純粋な関数）。
-- `src/kataribe/art.py`: 立ち絵の素材の取得・検証・キャッシュ・レイヤーの書き出し。
+- `src/kataribe/art.py`: 立ち絵の素材の検証と、レイヤーの書き出し（実行のたびに一時ディレクトリへ）。
 - `src/kataribe/characters/`: 立ち絵の定義（話者ごとの表情とレイヤーの選び方）。
 - `src/kataribe/mouth.py`: 音声の音量から口パクの段階を計算する。
 - `src/kataribe/player/`: 単一HTMLのプレーヤー（HTML・CSS・JS）。`cast.js` は立ち絵の表情・口・まばたきを決める純粋な関数。`keys.js` はキー操作の表と判定の純粋な関数。`kit.css` は図の部品（`kt-`）で、プレーヤーとスライドの図に埋め込む。

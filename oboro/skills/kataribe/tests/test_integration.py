@@ -8,7 +8,7 @@ import sys
 import wave
 
 import pytest
-from conftest import SCRIPT, make_project
+from conftest import SCRIPT, make_project, out_of
 
 pytestmark = pytest.mark.integration
 
@@ -67,10 +67,10 @@ def test_既定のアダプターでビルドすると_実測長のタイムラ�
     )
 
     assert result.returncode == 0, result.stderr
-    html = (project / "out" / "video.html").read_text(encoding="utf-8")
+    html = (out_of(project) / "video.html").read_text(encoding="utf-8")
     timeline = read_timeline(html)
     # 単一HTMLの音声は AAC で末尾がわずかに伸びるので、つないだ音声そのもの（副産物の WAV）で比べる
-    with wave.open(str(project / "out" / "extras" / "audio.wav"), "rb") as wav:
+    with wave.open(str(out_of(project) / "extras" / "audio.wav"), "rb") as wav:
         seconds = wav.getnframes() / wav.getframerate()
     assert seconds == pytest.approx(timeline["duration"], abs=1e-3)
     assert all(line["end"] - line["start"] > 0.3 for line in timeline["lines"])
@@ -88,12 +88,12 @@ def test_実機の音声を最後まで再生すると_シーンと字幕と章�
     project = make_project(tmp_path / "play", script=script, scenes=scenes)
     built = subprocess.run([sys.executable, "-m", "kataribe", "build", str(project)], capture_output=True, text=True, env=real_env())
     assert built.returncode == 0, built.stderr
-    html = (project / "out" / "video.html").read_text(encoding="utf-8")
+    html = (out_of(project) / "video.html").read_text(encoding="utf-8")
     timeline = read_timeline(html)
     boundary = timeline["lines"][1]["start"]
 
     page = browser.new_page()
-    page.goto((project / "out" / "video.html").as_uri())
+    page.goto((out_of(project) / "video.html").as_uri())
     page.click("#kataribe-play")
     page.wait_for_function(f"document.getElementById('kataribe-audio').currentTime > {boundary / 2}")
     assert page.inner_text("#kataribe-caption") == "最初のシーンです。"
@@ -128,7 +128,7 @@ def test_実機の音声でビルドした動画を_実時間で再生して検�
 
     assert result.returncode == 0, result.stdout + result.stderr
     assert result.stdout.count(": OK") == 7
-    assert result.stderr == ""
+    assert result.stderr.splitlines() == [f"出力先: {out_of(project)}（oboro の設定ファイルの kataribe.output_dir）"]  # 警告はない
 
 
 def test_実機のVOICEVOXに読みを問い合わせると_合成に渡す文の読みがカタカナで返る(tmp_path):
@@ -170,7 +170,7 @@ def test_音声クエリから計算した長さは_実機の合成の実測長�
     assert result.returncode == 0, result.stderr
 
     base = voicevox.engine_url()
-    comparison = compare(reading_rows(load_project(project), lambda items: voicevox.read_aloud(base, items)), read_timeline(project / "out"))
+    comparison = compare(reading_rows(load_project(project), lambda items: voicevox.read_aloud(base, items)), read_timeline(out_of(project)))
 
     assert comparison.largest_error < 0.001
     assert comparison.agrees, comparison

@@ -1,7 +1,7 @@
 """立ち絵（仕様 R16）。
 
-定義を読み、利用者が手動で配置した素材（ZIP または展開済み PSD）を検証してリポジトリの外にキャッシュし、
-台本で使う表情のレイヤーを単一HTMLに埋め込むデータ（cast）にする。重ねて表示するのはプレーヤー（T22）。
+定義を読み、利用者が手動で配置した素材（ZIP または展開済み PSD）を検証し、台本で使う表情のレイヤーを
+実行のたびに一時ディレクトリへ書き出して、単一HTMLに埋め込むデータ（cast）にする（キャッシュは持たない）。重ねて表示するのはプレーヤー（T22）。
 素材と書き出した画像は、作者が再配布を許していないので、git にも共有用の zip にも入れない。
 
 定義の形と、レイヤーの選び方の規則（PSDTool の「!」「*」）は、yes（yuya-takeyama/agent-plugins、MIT）の
@@ -10,11 +10,8 @@ characters/*.json に合わせている。
 
 import base64
 import hashlib
-import json
 import math
-import os
 import re
-import shutil
 import tempfile
 import unicodedata
 import zipfile
@@ -22,8 +19,8 @@ import zlib
 from pathlib import Path, PurePosixPath
 from typing import Any
 
-from kataribe.config import kataribe_path
 from kataribe.definitions import load_definitions
+from kataribe.output import places
 from kataribe.project import Project
 
 DEFAULT_FACE = "normal"
@@ -36,55 +33,28 @@ class ArtError(Exception):
     pass
 
 
-def cache_root() -> Path:
-    configured = os.environ.get("KATARIBE_CHAR_CACHE")
-    return Path(configured) if configured else Path.home() / ".cache" / "kataribe" / "characters"
+def _source_roots() -> tuple[Path, Path] | None:
+    """(案内先, 探すときのベース)。上書きがなければ <ルート>/assets と <ルート>（kataribe.output.places）。未設定なら None。"""
+    found = places()
+    if found.assets is None or found.assets_base is None:
+        return None
+    return found.assets, found.assets_base
 
 
-def default_output_root() -> Path:
-    return Path.home() / "Movies" / "kataribe"
-
-
-def _source_roots_with_origin() -> tuple[Path, Path, str]:
-    """(案内・優先探索ディレクトリ, /kataribe ベースディレクトリ, 設定元) を返す。
-
-    優先順: 環境変数 KATARIBE_CHAR_SOURCES、oboro の設定ファイルの kataribe.char_sources（既存互換の任意上書き）、
-    kataribe.output_dir、既定の ~/Movies/kataribe。
-    kataribe.output_dir または既定を使うときは、成果物フォルダ（<project>-<8文字>）と衝突しない <ルート>/assets を
-    案内先としつつ、<ルート> 直下も自動認識する。
-    """
-    configured = os.environ.get("KATARIBE_CHAR_SOURCES")
-    if configured:
-        path = Path(configured).expanduser()
-        return path, path, "env"
-    override = kataribe_path("char_sources")
-    if override is not None:
-        return override, override, "char_sources"
-    output_root = kataribe_path("output_dir")
-    if output_root is not None:
-        return output_root / "assets", output_root, "output_dir"
-    base = default_output_root()
-    return base / "assets", base, "default"
-
-
-def _source_roots() -> tuple[Path, Path]:
-    guide, base, _ = _source_roots_with_origin()
-    return guide, base
-
-
-def _source_change_hint(origin: str) -> str:
+def _source_change_hint(origin: str | None) -> str:
     if origin == "env":
         return "現在の置き場所は環境変数 KATARIBE_CHAR_SOURCES で指定されています"
     if origin == "char_sources":
         return "現在の置き場所は oboro の設定ファイルの kataribe.char_sources で指定されています（環境変数 KATARIBE_CHAR_SOURCES でも上書きできます）"
     if origin == "output_dir":
         return "現在の置き場所は oboro の設定ファイルの kataribe.output_dir から決まっています（変更は kataribe.output_dir または環境変数 KATARIBE_CHAR_SOURCES）"
-    return "置き場所は oboro の設定ファイルの kataribe.output_dir、または環境変数 KATARIBE_CHAR_SOURCES で変えられます"
+    return "置き場所は oboro の設定ファイルの kataribe.output_dir、または環境変数 KATARIBE_CHAR_SOURCES で決まります"
 
 
-def sources_root() -> Path:
-    """立ち絵素材の既定の置き場所（案内先）。"""
-    return _source_roots()[0]
+def sources_root() -> Path | None:
+    """立ち絵素材の置き場所（案内先）。未設定なら None。"""
+    roots = _source_roots()
+    return None if roots is None else roots[0]
 
 
 # ---------- 探索・検証 ----------
@@ -112,7 +82,10 @@ def _is_artifact_dir(path: Path) -> bool:
 
 
 def _zip_dirs() -> list[Path]:
-    guide, base = _source_roots()
+    roots = _source_roots()
+    if roots is None:
+        return []
+    guide, base = roots
     if guide == base:
         dirs = [guide]
         nested = guide / "assets"
@@ -194,7 +167,13 @@ def _subdirs(directory: Path, *, skip_names: set[str] = frozenset(), skip_artifa
 
 
 def _how_to_get(source: dict) -> str:
-    return f"{source['page']} から「{source['file']}」を入手して、{sources_root()} に置いてください（展開済みの「{source['psd']}」でも可）"
+    root = sources_root()
+    if root is None:
+        return (
+            f"{source['page']} から「{source['file']}」を入手してください（展開済みの「{source['psd']}」でも可）。"
+            "置き場が未設定です。/setup-oboro で oboro の設定ファイルに kataribe.output_dir を書き、その下の assets に置いてください"
+        )
+    return f"{source['page']} から「{source['file']}」を入手して、{root} に置いてください（展開済みの「{source['psd']}」でも可）"
 
 
 def _inspect_zip_psd(archive: Path, psd_name: str, expected_md5: str) -> tuple[bool, str | None]:
@@ -242,9 +221,10 @@ def _scan_psds(source: dict) -> tuple[Path | None, tuple[Path, str] | None]:
     """
     psd_name = source.get("psd")
     expected_md5 = source.get("psd_md5")
-    if not psd_name or not expected_md5:
+    roots = _source_roots()
+    if not psd_name or not expected_md5 or roots is None:
         return None, None
-    guide, base = _source_roots()
+    guide, base = roots
     candidates: list[Path] = [guide / psd_name]
     for sub in _subdirs(guide):
         candidates.append(sub / psd_name)
@@ -288,8 +268,7 @@ def _obtain_source(definition: dict) -> tuple[Path | None, Path | None]:
         raise ArtError(
             f"立ち絵素材の PSD の MD5 が一致しません（{definition['id']} / {path.name}）: {got}、期待は {source['psd_md5']}"
         )
-    _, _, origin = _source_roots_with_origin()
-    raise ArtError(f"立ち絵素材が見つかりません。{_how_to_get(source)}（{_source_change_hint(origin)}）")
+    raise ArtError(f"立ち絵素材が見つかりません。{_how_to_get(source)}（{_source_change_hint(places().assets_origin)}）")
 
 
 def _extract_psd(archive: Path, psd_name: str, dest: Path, expected_md5: str | None = None) -> None:
@@ -322,8 +301,8 @@ def _blend(mode) -> str:
     return "normal" if name in ("normal", "pass_through") else name.replace("_", "-")
 
 
-def _export_layers(psd_path: Path, scale: float, out: Path) -> list[dict]:
-    """PSD の全レイヤーを、縮小した PNG にして out/layers に書く。
+def _export_layers(psd_path: Path, scale: float, out: Path, wanted: set[str] | None = None) -> list[dict]:
+    """PSD のレイヤー（wanted があれば、そのパスのものだけ）を、縮小した PNG にして out/layers に書く。
 
     レイヤーごとに位置を丸めると、目や口が顔に対して最大1画素ずれる。縮小後の画素の格子を元画像の
     座標に戻して、その範囲を切り出して縮小することで、すべてのレイヤーの位置を揃える。
@@ -349,6 +328,8 @@ def _export_layers(psd_path: Path, scale: float, out: Path) -> list[dict]:
         if path in seen:
             raise ArtError(f"立ち絵素材に同じ名前のレイヤーが2つあります: {path}")
         seen.add(path)
+        if wanted is not None and path not in wanted:
+            continue
         left, top, right, bottom = layer.bbox
         image = layer.topil()
         if image is None or right <= left or bottom <= top:
@@ -367,88 +348,26 @@ def _export_layers(psd_path: Path, scale: float, out: Path) -> list[dict]:
     return layers
 
 
-def _manifest_key(definition: dict) -> dict:
+def _export(definition: dict, wanted: set[str], work: Path) -> list[dict]:
+    """素材（ZIP か展開済み PSD）から、wanted のレイヤーを work/layers に書き出す。素材がなければ ArtError。"""
     source = definition["source"]
-    return {"psd_md5": source["psd_md5"], "psd": source["psd"], "scale": definition["scale"]}
-
-
-def _cached_manifest(definition: dict) -> dict | None:
-    """キャッシュの manifest が定義と一致すれば返す。読めない・壊れている・定義と違うなら None。"""
-    directory = cache_root() / definition["id"]
+    archive, local_psd = _obtain_source(definition)
+    if archive is not None:
+        psd = work / "source.psd"
+        _extract_psd(archive, source["psd"], psd, expected_md5=source["psd_md5"])
+    else:
+        assert local_psd is not None
+        psd = local_psd
     try:
-        manifest = json.loads((directory / "manifest.json").read_text(encoding="utf-8"))
-    except (OSError, ValueError):
-        return None
-    if not isinstance(manifest, dict):
-        return None
-    key = _manifest_key(definition)
-    if "psd_md5" in manifest:
-        return manifest if {k: manifest.get(k) for k in key} == key else None
-    # 旧形式 manifest（外側 ZIP の md5 のみ記録）の互換判定
-    if (
-        isinstance(manifest.get("md5"), str)
-        and len(manifest["md5"]) == 32
-        and manifest.get("psd") == key["psd"]
-        and manifest.get("scale") == key["scale"]
-        and isinstance(manifest.get("layers"), list)
-    ):
-        cached_zip = directory / "source.zip"
-        if cached_zip.is_file():
-            return manifest if _zip_has_matching_psd(cached_zip, key["psd"], key["psd_md5"]) else None
-        return manifest
-    return None
-
-
-def _prepare(definition: dict) -> tuple[Path, dict]:
-    """キャッシュに、この定義の素材の書き出しがあることを保証する。途中で失敗したら、キャッシュを変えない。"""
-    source = definition["source"]
-    key = _manifest_key(definition)
-    directory = cache_root() / definition["id"]
-    manifest = _cached_manifest(definition)
-    if manifest is not None:
-        return directory, manifest
-    cache_root().mkdir(parents=True, exist_ok=True)
-    work = Path(tempfile.mkdtemp(prefix=f".{definition['id']}-", dir=cache_root()))
-    try:
-        cached_zip = directory / "source.zip"
-        archive: Path | None = None
-        psd: Path
-        if cached_zip.is_file() and _zip_has_matching_psd(cached_zip, source["psd"], source["psd_md5"]):
-            archive = cached_zip
-            psd = work / "source.psd"
-            _extract_psd(archive, source["psd"], psd, expected_md5=source["psd_md5"])
-        else:
-            archive, local_psd = _obtain_source(definition)
-            if archive is not None:
-                psd = work / "source.psd"
-                _extract_psd(archive, source["psd"], psd, expected_md5=source["psd_md5"])
-            else:
-                assert local_psd is not None
-                psd = local_psd
-        staged = work / "staged"
-        try:
-            layers = _export_layers(psd, definition["scale"], staged)
-        except ArtError:
-            raise
-        except Exception as e:  # psd-tools と Pillow の読み込み・書き出しの失敗
-            raise ArtError(f"立ち絵素材のレイヤーを書き出せません（{definition['id']}）: {e}") from None
-        if archive is not None:
-            shutil.copyfile(archive, staged / "source.zip")  # 書き出しの規則が変わったとき、元ファイルを探し直さずに済む
-        manifest = {**key, "layers": layers}
-        (staged / "manifest.json").write_text(json.dumps(manifest, ensure_ascii=False), encoding="utf-8")
-        if directory.exists():
-            shutil.rmtree(directory)
-        os.replace(staged, directory)
-        return directory, manifest
-    except OSError as e:
-        raise ArtError(f"立ち絵素材のキャッシュに書き込めません: {e}") from None
-    finally:
-        shutil.rmtree(work, ignore_errors=True)
+        return _export_layers(psd, definition["scale"], work, wanted)
+    except ArtError:
+        raise
+    except Exception as e:  # psd-tools と Pillow の読み込み・書き出しの失敗
+        raise ArtError(f"立ち絵素材のレイヤーを書き出せません（{definition['id']}）: {e}") from None
 
 
 # ---------- 素材の状態（assets） ----------
 
-ASSET_CACHED = "キャッシュ済み"
 ASSET_ZIP = "zip あり"
 ASSET_PSD = "PSD あり"
 ASSET_MISSING = "素材なし"
@@ -457,8 +376,6 @@ ASSET_MISSING = "素材なし"
 def _inspect_asset(definition: dict) -> tuple[str, tuple[Path, str] | None]:
     """素材の状態と（素材なし時の）MD5 不一致ファイルを返す。"""
     source = definition["source"]
-    if _cached_manifest(definition) is not None:
-        return ASSET_CACHED, None
     local_zip, mismatched_zip = _scan_zips(source)
     if local_zip is not None:
         return ASSET_ZIP, None
@@ -469,7 +386,7 @@ def _inspect_asset(definition: dict) -> tuple[str, tuple[Path, str] | None]:
 
 
 def asset_state(definition: dict) -> str:
-    """素材の状態を、優先順に判定する。読むだけで、ネットワーク接続・zip の展開・キャッシュへの書き込みをしない。"""
+    """素材の状態を、優先順に判定する。読むだけで、ネットワーク接続・zip の展開・書き出しをしない。"""
     return _inspect_asset(definition)[0]
 
 
@@ -597,26 +514,29 @@ def build_cast(project: Project) -> list[dict]:
     for (voice, names), side in zip(used.items(), _sides([definitions[voice] for voice in used]), strict=True):
         definition = definitions[voice]
         resolved = {name: _resolve_face(definition, name) for name in names}
-        directory, manifest = _prepare(definition)
-        by_path = {layer["path"]: layer for layer in manifest["layers"]}
         wanted = set(definition["base"]) | {
             p for f in resolved.values() for p in [*f["layers"], *f["mouth"], f["blink"]] if p is not None
         }
-        missing = sorted(wanted - set(by_path))
-        if missing:
-            raise ArtError(f"立ち絵の定義のレイヤーが素材にありません（{definition['id']}）: {', '.join(missing)}")
         layers = {}
-        for layer in manifest["layers"]:  # 重ねる順を保つ
-            if layer["path"] in wanted:
-                png = (directory / layer["file"]).read_bytes()
-                layers[layer["path"]] = {
-                    "x": layer["x"],
-                    "y": layer["y"],
-                    "w": layer["w"],
-                    "h": layer["h"],
-                    "blend": layer["blend"],
-                    "src": "data:image/png;base64," + base64.b64encode(png).decode("ascii"),
-                }
+        try:
+            # 素材から毎回書き出す（キャッシュは持たない）。書き出した画像は、埋め込んだら消す
+            with tempfile.TemporaryDirectory(prefix="kataribe-art-") as work:
+                exported = _export(definition, wanted, Path(work))
+                missing = sorted(wanted - {layer["path"] for layer in exported})
+                if missing:
+                    raise ArtError(f"立ち絵の定義のレイヤーが素材にありません（{definition['id']}）: {', '.join(missing)}")
+                for layer in exported:  # 重ねる順を保つ
+                    png = (Path(work) / layer["file"]).read_bytes()
+                    layers[layer["path"]] = {
+                        "x": layer["x"],
+                        "y": layer["y"],
+                        "w": layer["w"],
+                        "h": layer["h"],
+                        "blend": layer["blend"],
+                        "src": "data:image/png;base64," + base64.b64encode(png).decode("ascii"),
+                    }
+        except OSError as e:
+            raise ArtError(f"立ち絵素材を書き出せません（{definition['id']}）: {e}") from None
         cast.append(
             {
                 "speaker": voice,

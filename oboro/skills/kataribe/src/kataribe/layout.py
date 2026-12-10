@@ -338,7 +338,7 @@ def _parse(raw: dict, scene: str, line: int) -> tuple[Rect, list[Box], list[Mask
 
 
 def check_layout(root: Path, out: Path | None = None) -> list[str]:
-    """out/video.html を開き、shoot --at full と同じ行で、図のはみ出しと立ち絵との重なりを測る。問題がなければ空。"""
+    """出力先の video.html を開き、shoot --at full と同じ行で、図のはみ出しと立ち絵との重なりを測る。問題がなければ空。"""
     from playwright.sync_api import sync_playwright
 
     html = out_dir(root, out) / "video.html"

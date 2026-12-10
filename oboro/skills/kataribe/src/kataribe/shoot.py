@@ -13,7 +13,7 @@ SEEK_TIMEOUT_MS = 5000
 WINDOWS_UNUSABLE = set(':*?"<>|')
 FRAME_NAME = re.compile(r"(?P<scene>.+)-(?:start|mid|end)\.png")
 LINE_FRAME = re.compile(r".+-line\d+\.png")
-LINE_MODES = ("changes", "full")  # 行ごとに撮る指定。画像は out/frames/<指定>/ に置き、撮るたびに作り直す
+LINE_MODES = ("changes", "full")  # 行ごとに撮る指定。画像は <出力先>/frames/<指定>/ に置き、撮るたびに作り直す
 
 # section ごとに、プレーヤーが出し入れ・強調する要素（HTMLElement だけ。player.js と同じ）の属性を読む。
 # timed: data-at・data-out を持つ要素の [[data-at, data-out], 祖先の [data-at, data-out] の並び]、focus: data-focus の行番号の並び
@@ -63,7 +63,7 @@ def _warn_stale_frames(frames: Path, scene_ids: list[str]) -> None:
     for path in sorted(frames.iterdir()):
         match = FRAME_NAME.fullmatch(path.name)
         if match and path.is_file() and match.group("scene") not in current:
-            print(f"警告: out/frames の {path.name} は、今回のシーンに対応しません（古い画像です）", file=sys.stderr)
+            print(f"警告: 出力先の frames の {path.name} は、今回のシーンに対応しません（古い画像です）", file=sys.stderr)
 
 
 def _reset_line_frames(directory: Path) -> None:

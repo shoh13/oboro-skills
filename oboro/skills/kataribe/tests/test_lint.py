@@ -1,11 +1,11 @@
-from conftest import run_lint
+from conftest import out_of, run_lint
 
 
 def test_問題のない台本はlintを通り_TTSを使わずに終了コード0で終わる(project):
     result = run_lint(project)
 
     assert result.returncode == 0, result.stderr
-    assert not (project / "out").exists()
+    assert not out_of(project).exists()
 
 
 import json
@@ -53,7 +53,7 @@ def test_buildも同じ問題で_TTSを呼ぶ前に失敗し_出力を作らな�
     assert keyword in result.stderr
     assert "Traceback" not in result.stderr
     assert "TTS" not in result.stderr
-    assert not (project / "out").exists()
+    assert not out_of(project).exists()
 
 
 def test_許可リスト外の声のエラーは_使える声を示す(project):
@@ -150,7 +150,7 @@ def test_buildも長い字幕を警告し_ビルドは続行して出力する(p
 
     assert result.returncode == 0, result.stderr
     assert "警告: s1-0" in result.stderr
-    assert (project / "out" / "video.html").is_file()
+    assert (out_of(project) / "video.html").is_file()
 
 
 def set_first_line(project, text: str, reading: str | None = None, readings: str | None = None) -> None:
@@ -211,7 +211,7 @@ def test_buildも読み未登録の英単語を警告し_ビルドは続行す�
 
     assert result.returncode == 0, result.stderr
     assert "警告: s1-0" in result.stderr
-    assert (project / "out" / "video.html").is_file()
+    assert (out_of(project) / "video.html").is_file()
 
 
 def test_buildは_実測の表示時間で1秒7_5字を超える字幕を警告し_ビルドは続行する(project):
@@ -220,7 +220,7 @@ def test_buildは_実測の表示時間で1秒7_5字を超える字幕を警告�
     assert result.returncode == 0, result.stderr
     assert "警告: s1-0" in result.stderr
     assert "10.0 字/秒" in result.stderr
-    assert (project / "out" / "video.html").is_file()
+    assert (out_of(project) / "video.html").is_file()
 
 
 def test_buildは_1秒7_5字以下の字幕を警告しない(project):
@@ -257,7 +257,7 @@ def test_空の内容は_lintとbuildのどちらでも_TTSの前にトレース
         assert location in result.stderr
         assert "Traceback" not in result.stderr
         assert "TTS" not in result.stderr
-    assert not (project / "out").exists()
+    assert not out_of(project).exists()
 
 
 BAD_ABOUT = [
@@ -292,7 +292,7 @@ def test_説明文と出典の誤りは_lintとbuildのどちらでも_TTSの前
         assert location in result.stderr
         assert "Traceback" not in result.stderr
         assert "TTS" not in result.stderr
-    assert not (project / "out").exists()
+    assert not out_of(project).exists()
 
 
 def test_httpとhttpsのURLは出典として受け付ける(project):

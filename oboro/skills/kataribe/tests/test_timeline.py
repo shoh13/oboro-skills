@@ -2,11 +2,11 @@ import json
 import re
 
 import pytest
-from conftest import SECONDS_PER_CHAR, run_build
+from conftest import SECONDS_PER_CHAR, out_of, run_build
 
 
 def read_timeline(project) -> dict:
-    html = (project / "out" / "video.html").read_text(encoding="utf-8")
+    html = (out_of(project) / "video.html").read_text(encoding="utf-8")
     match = re.search(r'<script type="application/json" id="kataribe-timeline">(.*?)</script>', html, re.S)
     assert match, "タイムラインが単一HTMLに埋め込まれていません"
     return json.loads(match.group(1))
@@ -53,7 +53,7 @@ def test_つないだ音声の長さは_タイムラインの全体の長さと�
     assert run_build(project, args=["--extras"]).returncode == 0
 
     # 単一HTMLの音声は AAC で、末尾が 1024 標本の単位でわずかに伸びる。つないだ音声そのもの（副産物の WAV）で比べる
-    with wave.open(str(project / "out" / "extras" / "audio.wav"), "rb") as audio:
+    with wave.open(str(out_of(project) / "extras" / "audio.wav"), "rb") as audio:
         seconds = audio.getnframes() / audio.getframerate()
 
     assert seconds == pytest.approx(read_timeline(project)["duration"], abs=1e-3)
