@@ -23,10 +23,10 @@ allowed-tools: Bash(uv run --frozen --project * kataribe assets*)
 
 !`uv run --frozen --project ${CLAUDE_SKILL_DIR} kataribe assets 2>&1 || echo "kataribe assets を実行できませんでした。build.md の「仮想環境の置き場所」の手順で同じコマンドを手動で実行し、その結果を使う"`
 
-5人それぞれの素材の状態（`キャッシュ済み` `zip あり` `PSD あり` `素材なし`）を1行ずつ出し、最後の行に成果物と立ち絵素材の置き場（`置き場: …`）を出す。2つが分かれているとき（素材だけを `KATARIBE_CHAR_SOURCES` か `kataribe.char_sources` で別の場所にしたとき）は、最後の行が `警告: 成果物と立ち絵素材の置き場が分かれています。…` になる。ルートが決まっていないとき（設定に `kataribe.output_dir` がない）は、最後の行が `置き場: 未設定です。…` になる。ネットワークに接続せず、zip を展開せず、キャッシュに書き込まない。素材なしの話者がいても終了コードは0。状態の意味と取得手順は [references/characters.md](references/characters.md)。
+5人それぞれの素材の状態（`zip あり` `PSD あり` `素材なし`）を1行ずつ出し、最後の行に成果物と立ち絵素材の置き場（`置き場: …`）を出す。2つが分かれているとき（素材だけを `KATARIBE_CHAR_SOURCES` か `kataribe.char_sources` で別の場所にしたとき）は、最後の行が `警告: 成果物と立ち絵素材の置き場が分かれています。…` になる。ルートが決まっていないとき（設定に `kataribe.output_dir` がない）は、最後の行が `置き場: 未設定です。…` になる。ネットワークに接続せず、zip を展開せず、何も書き出さない。素材なしの話者がいても終了コードは0。状態の意味と取得手順は [references/characters.md](references/characters.md)。
 
 - 話者をユーザーに聞くときは、`素材なし` 以外の話者だけを候補にする。
-- 立ち絵素材は自動取得しない。ユーザーが `素材なし` の話者を希望したら、公式配布元から利用者自身が入手して `assets` の最後の行が示す立ち絵素材の置き場（直下配置・展開済み PSD も可。最後の行が `置き場: 未設定です` なら、先に下の「プロジェクトの場所と出力先」の手順でルートを決める）へ置く手順を示し、入手するか別の話者にするかを決めてから台本を書く。入手後に `assets` を再実行する。
+- 立ち絵素材は自動取得しない。build と slides は実行のたびに素材から書き出す（キャッシュはない）ので、素材は置いたままにする。ユーザーが `素材なし` の話者を希望したら、公式配布元から利用者自身が入手して `assets` の最後の行が示す立ち絵素材の置き場（直下配置・展開済み PSD も可。最後の行が `置き場: 未設定です` なら、先に下の「プロジェクトの場所と出力先」の手順でルートを決める）へ置く手順を示し、入手するか別の話者にするかを決めてから台本を書く。入手後に `assets` を再実行する。
 - 生成物（`video.html` / `slides.pptx`）には立ち絵 PNG が埋め込まれる。春日部つむぎ公式立ち絵 v2.0 は動画以外の営利利用不可（`slides.pptx` の営利利用不可）。
 
 ## 話者の口調
@@ -92,7 +92,7 @@ uv run --project <プラグインのルート> kataribe build <project> [--out <
 - 初回は依存パッケージの取得に `pypi.org` と `files.pythonhosted.org` への接続が要る。`uv run` が仮想環境をプラグインに作れないときは、`UV_PROJECT_ENVIRONMENT="$HOME/.cache/kataribe/venv"` と `--frozen` を付ける。
 - コマンドごとに要るもの: `assets`・`lint` はなし／`readings`・`build` は Docker（VOICEVOX）／`shoot`・`verify`・`layout`・`mp4` はブラウザ（Google Chrome）。
 - サンドボックスで Docker やブラウザが拒否されたら、権限を回避せず、コマンドをユーザーに渡して出力をプロジェクト内のファイルに保存してもらい、そのファイルを読む（[references/build.md](references/build.md)）。
-- 詳細（キャッシュ、ffmpeg、16 MiB の上限、前回の成果物の扱い）は [references/build.md](references/build.md)。
+- 詳細（音声のキャッシュ、ffmpeg、16 MiB の上限、前回の成果物の扱い）は [references/build.md](references/build.md)。
 
 **読みの手順（build の前に行う）:**
 

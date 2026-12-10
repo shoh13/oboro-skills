@@ -14,6 +14,12 @@ oboro プラグインの版ごとの変更です。版は `.claude-plugin/plugin
 - **以前の既定 `<project>/out` は使いません。** 読みも変えもしません。`<project>/out` に `video.html` か `slides.pptx` があると、次の案内を出します。
   - 設定があるとき：新しい出力先に出し、新しい出力先と、移す `mv` のコマンドを警告します。
   - 設定がなく止まるとき：止まる理由に続けて、`<project>/out` に成果物があることと、`--out <project>/out` で使い続けられることを示します。
+- **kataribe の立ち絵のキャッシュをなくしました。** `build` と `slides` は、実行のたびに素材の ZIP か PSD から台本で使うレイヤーだけを一時ディレクトリに書き出し、埋め込んだら消します。
+  - 素材は置いたままにしてください。これまでの「一度キャッシュに入れば素材は消してよい」はなくなりました。素材がないと、`build` と `slides` は失敗します。
+  - `~/.cache/kataribe/characters` は使いません。環境変数 `KATARIBE_CHAR_CACHE` もなくしました。`kataribe assets` の状態から `キャッシュ済み` をなくしました（`zip あり`・`PSD あり`・`素材なし`）。
+  - 既存の `~/.cache/kataribe/characters` は、ツールが消しません。不要なら、移行の手順の 6 で利用者が消します。
+  - `build` と `slides` は、話者 1 人あたり、実行のたびに 0.14〜0.39 秒長くなります（実物の 5 話者の素材での計測。これまでは 1 回目に 0.40〜0.88 秒かかり、2 回目からはキャッシュで 0.001 秒でした）。
+  - 音声のキャッシュ（`~/.cache/kataribe/tts`）は変わりません。
 - **`kataribe assets` の最後の行。** `出力先の既定: …` をやめました。成果物と素材の置き場を両方示す `置き場: …` か、分かれているときの `警告: 成果物と立ち絵素材の置き場が分かれています。…` か、未設定のときの `置き場: 未設定です。…` のどれかになります。
 - **`出力先: …` の行。** `--out` を付けないときは、標準エラーに毎回出します。
 
@@ -22,14 +28,14 @@ oboro プラグインの版ごとの変更です。版は `.claude-plugin/plugin
 ツールは、既存の成果物と立ち絵素材を移しません。
 
 1. `/setup-oboro` を実行して、ルートを決めて `kataribe.output_dir` に書きます。setup-oboro は、今ある素材（`~/Movies/kataribe` など）と成果物（`<project>/out` など）を探して根拠に示します。根拠がなければ既定を書かず、候補を示して尋ねます。
-2. 立ち絵素材を、ZIP か PSD のまま `<ルート>/assets/` に置きます。これまでの既定の `~/Movies/kataribe/assets` に置いていて、ルートを `~/Movies/kataribe` にしたなら、そのままで読めます。
+2. 立ち絵素材を、ZIP か PSD のまま `<ルート>/assets/` に置き、置いたままにします。これまでの既定の `~/Movies/kataribe/assets` に置いていて、ルートを `~/Movies/kataribe` にしたなら、そのままで読めます。以前の版でキャッシュに入れたあと素材を消していたら、`kataribe assets` が `素材なし` の話者に示す配布元から入手し直して置きます。
 3. 成果物は、設定を書いたあとに `--out` を付けずに `build` などを実行すると、警告に新しい出力先と `mv` のコマンドが出ます。新しい出力先がまだないうちに、そのコマンドで移します。
 4. 移さずに使い続けるときは、各コマンドに `--out <project>/out` を付けます。設定を書かなくても、この方法で作れます。
 5. 素材を `KATARIBE_CHAR_SOURCES` や `kataribe.char_sources` でルートの外に置いているときは、`kataribe assets` の最後の行の警告で場所を確かめます。そろえるなら、素材を `<ルート>/assets/` に移して上書きを外します。
+6. 不要になった立ち絵のキャッシュを消します。`kataribe assets` で使う話者が `zip あり` か `PSD あり` になっていることを確かめてから、`rm -rf ~/.cache/kataribe/characters` を実行します。`KATARIBE_CHAR_CACHE` で別の場所にしていたときは、その場所を消し、シェルの設定からこの変数を外します。音声のキャッシュ `~/.cache/kataribe/tts` は消しません。
 
 ### そのほか
 
 - kataribe：成果物と立ち絵素材の置き場を、1 つの関数（`kataribe.output.places`）で決めるようにしました。`build`・`slides`・`shoot`・`verify`・`layout`・`mp4`・`assets` が同じ結果を使います。
-- kataribe：素材から書き出した画像のキャッシュ（`~/.cache/kataribe/characters`）の置き場は変えていません。
 - setup-oboro：`kataribe.output_dir` を常に候補にします。成果物と素材が分かれている端末では、分かれていることとそれぞれの場所を根拠として示します。根拠のない端末では既定を書かず、尋ねます。
-- eval `kataribe--pptx`：setup.sh が、隔離した HOME の設定ファイルに作業ディレクトリの下の `kataribe.output_dir` を書きます。採点は `sky/out/` と `kataribe/sky-<8文字>/` の両方の `*.pptx` を受け付けます。
+- eval `kataribe--pptx`：setup.sh は、立ち絵のキャッシュの代わりに、この端末に置いてある素材の ZIP と PSD を作業ディレクトリの `kataribe/assets/` に写し、隔離した HOME の設定ファイルに作業ディレクトリの下の `kataribe.output_dir` を書きます。採点は `sky/out/` と `kataribe/sky-<8文字>/` の両方の `*.pptx` を受け付けます。
