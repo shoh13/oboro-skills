@@ -5,7 +5,7 @@ import zipfile
 from pathlib import Path
 
 import pytest
-from conftest import make_project, run_build, run_lint
+from conftest import make_project, out_of, run_build, run_lint
 from fake_art import FACES, PSD_NAME, fake_art_env, make_zip, psd_md5_of
 from test_art import cast_of
 
@@ -58,7 +58,7 @@ def editions(tmp_path, monkeypatch):
             "faces": FACES,
         }
         (definitions / f"{name}.json").write_text(json.dumps(definition, ensure_ascii=False), encoding="utf-8")
-    env = {"KATARIBE_CHAR_DEFS": str(definitions), "KATARIBE_CHAR_CACHE": str(tmp_path / "cache"), "KATARIBE_CHAR_SOURCES": str(tmp_path / "assets")}
+    env = {"KATARIBE_CHAR_DEFS": str(definitions), "KATARIBE_CHAR_SOURCES": str(tmp_path / "assets")}
     for key, value in env.items():
         monkeypatch.setenv(key, value)
     (tmp_path / "assets").mkdir()
@@ -69,7 +69,7 @@ def editions(tmp_path, monkeypatch):
     return env, place
 
 
-def test_古い版の素材だけを置くと_古い版が選ばれ_buildもその版のクレジットとキャッシュを使う(editions, tmp_path):
+def test_古い版の素材だけを置くと_古い版が選ばれ_buildもその版のクレジットを使う(editions, tmp_path):
     env, place = editions
     place("old")
 
@@ -77,8 +77,7 @@ def test_古い版の素材だけを置くと_古い版が選ばれ_buildもそ�
     project = make_project(tmp_path / "p", script=one_line("ずんだもん"))
     result = run_build(project, extra_env=env)
     assert result.returncode == 0, result.stderr
-    assert "立ち絵: old 版" in (project / "out" / "video.html").read_text(encoding="utf-8")
-    assert [p.name for p in (tmp_path / "cache").iterdir() if not p.name.startswith(".")] == ["fake-old"]
+    assert "立ち絵: old 版" in (out_of(project) / "video.html").read_text(encoding="utf-8")
 
 
 def test_新しい版の素材だけを置くと_新しい版が選ばれる(editions):
@@ -88,7 +87,7 @@ def test_新しい版の素材だけを置くと_新しい版が選ばれる(edi
     assert load_definitions()["ずんだもん"]["id"] == "fake-new"
 
 
-def test_両方を置くと_priority_の大きい版が選ばれ_版ごとに別のキャッシュになる(editions, tmp_path):
+def test_両方を置くと_priority_の大きい版が選ばれる(editions, tmp_path):
     env, place = editions
     place("old")
     project = make_project(tmp_path / "p", script=one_line("ずんだもん"))
@@ -97,20 +96,15 @@ def test_両方を置くと_priority_の大きい版が選ばれ_版ごとに別
 
     assert load_definitions()["ずんだもん"]["id"] == "fake-new"
     assert run_build(project, extra_env=env).returncode == 0
-    assert "立ち絵: new 版" in (project / "out" / "video.html").read_text(encoding="utf-8")
-    cached = sorted(p.name for p in (tmp_path / "cache").iterdir() if not p.name.startswith("."))
-    assert cached == ["fake-new", "fake-old"]
-    assert art.asset_state(load_versions()["ずんだもん"][1]) == art.ASSET_CACHED  # 古い版のキャッシュは消えない
+    assert "立ち絵: new 版" in (out_of(project) / "video.html").read_text(encoding="utf-8")
 
 
-def test_キャッシュだけが残る古い版も_素材のない新しい版より先に選ばれる(editions, tmp_path):
-    env, place = editions
+def test_置いた素材を消すと_その版は選ばれない(editions, tmp_path):
+    _, place = editions
     place("old")
-    project = make_project(tmp_path / "p", script=one_line("ずんだもん"))
-    assert run_build(project, extra_env=env).returncode == 0
     (tmp_path / "assets" / "old.zip").unlink()
 
-    assert load_definitions()["ずんだもん"]["id"] == "fake-old"
+    assert load_definitions()["ずんだもん"]["id"] == "fake-new"  # キャッシュはないので、素材のない版は選ばれない
 
 
 def test_assets_は版ごとに1行を出し_使う版に印を付ける(editions, capsys):
