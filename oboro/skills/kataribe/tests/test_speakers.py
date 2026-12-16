@@ -2,7 +2,7 @@ import copy
 import json
 
 import pytest
-from conftest import SCRIPT, make_project, run_build, run_lint
+from conftest import SCRIPT, make_project, out_of, run_build, run_lint
 
 DIALOGUE = {
     "title": "掛け合いの動画",
@@ -53,17 +53,17 @@ def test_掛け合いでは_概要欄と利用条件と副産物のクレジッ�
     result = run_build(project, args=["--extras"])
 
     assert result.returncode == 0, result.stderr
-    timeline = json.loads((project / "out" / "extras" / "timeline.json").read_text(encoding="utf-8"))
+    timeline = json.loads((out_of(project) / "extras" / "timeline.json").read_text(encoding="utf-8"))
     assert timeline["credit"] == [
         "VOICEVOX:四国めたん",
         "VOICEVOX:ずんだもん",
         "立ち絵: テスト（四国めたん）",
         "立ち絵: テスト（ずんだもん）",
     ]
-    terms = (project / "out" / "extras" / "TERMS.txt").read_text(encoding="utf-8")
+    terms = (out_of(project) / "extras" / "TERMS.txt").read_text(encoding="utf-8")
     assert "VOICEVOX:四国めたん" in terms and "VOICEVOX:ずんだもん" in terms
     assert "立ち絵: テスト（四国めたん）" in terms and "立ち絵: テスト（ずんだもん）" in terms
-    html = (project / "out" / "video.html").read_text(encoding="utf-8")
+    html = (out_of(project) / "video.html").read_text(encoding="utf-8")
     credits = html.split('data-about="credits"', 1)[1].split("</section>", 1)[0]
     assert credits.index("VOICEVOX:四国めたん") < credits.index("VOICEVOX:ずんだもん")
     assert credits.index("立ち絵: テスト（四国めたん）") < credits.index("立ち絵: テスト（ずんだもん）")
@@ -82,7 +82,7 @@ def test_mp4のクレジット画面は_使った声を1行ずつ出し_以前�
 def test_声が1つだけでも_timelineのcreditは配列になる(project):
     assert run_build(project, args=["--extras"]).returncode == 0
 
-    timeline = json.loads((project / "out" / "extras" / "timeline.json").read_text(encoding="utf-8"))
+    timeline = json.loads((out_of(project) / "extras" / "timeline.json").read_text(encoding="utf-8"))
     assert timeline["credit"] == ["VOICEVOX:ずんだもん", "立ち絵: テスト（ずんだもん）"]
 
 
@@ -103,7 +103,7 @@ def test_speakerとexpressionの誤りは_lintとbuildが場所を示して失�
         assert result.returncode == 1
         assert keyword in result.stderr
         assert "Traceback" not in result.stderr
-    assert not (project / "out").exists()
+    assert not out_of(project).exists()
 
 
 def test_冒頭にvoiceを持つ旧形式の台本は_speakerがないとして失敗し_書き方を示す(tmp_path):

@@ -4,7 +4,7 @@ import wave
 
 import imageio_ffmpeg
 import pytest
-from conftest import make_project, run_build, run_mp4
+from conftest import make_project, out_of, run_build, run_mp4
 from test_appearance import SCRIPT_4
 
 FFMPEG = imageio_ffmpeg.get_ffmpeg_exe()
@@ -26,7 +26,7 @@ def built(tmp_path):
 
 
 def mp4_path(project):
-    return project / "out" / "mp4" / "video.mp4"
+    return out_of(project) / "mp4" / "video.mp4"
 
 
 def probe(path):
@@ -66,7 +66,7 @@ def difference(a, b):
 
 
 def audio_seconds(project):
-    with wave.open(str(project / "out" / "extras" / "audio.wav"), "rb") as wav:
+    with wave.open(str(out_of(project) / "extras" / "audio.wav"), "rb") as wav:
         return wav.getnframes() / wav.getframerate()
 
 
@@ -131,7 +131,7 @@ def test_クレジット画面のHTMLには声と立ち絵のクレジットと�
     from fake_art import ART_TERMS_TITLE, ART_TERMS_URL
     from kataribe.mp4 import render_credit_page
 
-    timeline = json.loads((built / "out" / "extras" / "timeline.json").read_text(encoding="utf-8"))
+    timeline = json.loads((out_of(built) / "extras" / "timeline.json").read_text(encoding="utf-8"))
     page = render_credit_page(timeline)
     assert "VOICEVOX:ずんだもん" in page
     assert "立ち絵: テスト（ずんだもん）" in page
@@ -187,11 +187,11 @@ def test_副産物がないときは_buildの_extras_を示して失敗する(tm
     assert result.returncode == 1
     assert "--extras" in result.stderr
     assert "Traceback" not in result.stderr
-    assert not (project / "out" / "mp4").exists()
+    assert not (out_of(project) / "mp4").exists()
 
 
 def test_単一HTMLがないときは_buildを示して失敗する(built):
-    (built / "out" / "video.html").unlink()
+    (out_of(built) / "video.html").unlink()
 
     result = run_mp4(built)
 
@@ -206,7 +206,7 @@ def test_ffmpegが取得できないときは_失敗し_出力を作らない(bu
     assert result.returncode == 1
     assert "ffmpeg" in result.stderr
     assert "Traceback" not in result.stderr
-    assert not (built / "out" / "mp4").exists()
+    assert not (out_of(built) / "mp4").exists()
 
 
 def test_指定できないサイズとfpsは_引数のエラーになる(built):
@@ -242,8 +242,8 @@ def test_撮影のとき_animationとtransitionは完了状態になる_動き�
 def test_動きのある画面でも_単一HTMLの側には無効化が入らない(tmp_path):
     project = make_project(tmp_path / "moving", script=SCRIPT_4, scenes=MOTION_SCENES)
     assert run_build(project, extra_env={"FAKE_TTS_TONE": "1"}, args=["--extras"]).returncode == 0
-    before = (project / "out" / "video.html").read_bytes()
+    before = (out_of(project) / "video.html").read_bytes()
 
     assert run_mp4(project).returncode == 0
 
-    assert (project / "out" / "video.html").read_bytes() == before
+    assert (out_of(project) / "video.html").read_bytes() == before

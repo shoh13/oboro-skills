@@ -13,7 +13,7 @@ graders:
   - name: pptx
     type: regex
     target: files
-    pattern: '^sky/out/[^/]*\.pptx$'
+    pattern: '^(sky/out|kataribe/sky-[0-9a-f]{8})/[^/]*\.pptx$'
     flags: m
   - name: report
     type: llm

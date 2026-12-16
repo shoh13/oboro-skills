@@ -2,7 +2,7 @@
 
 import pytest
 from compare_speed import compare, read_timeline
-from conftest import SCRIPT, make_project, run_build
+from conftest import SCRIPT, make_project, out_of, run_build
 from fake_voicevox import FRAME
 from test_readcheck import project_with, run_readings
 
@@ -136,15 +136,15 @@ def test_比較は_build_の出力からタイムラインを読める(tmp_path)
     assert run_build(project).returncode == 0
 
     rows = reading_rows(load_project(project), lambda items: [Spoken(text, 0.0) for text, _ in items])
-    timeline = read_timeline(project / "out")
+    timeline = read_timeline(out_of(project))
     assert [line["id"] for line in timeline["lines"]] == [row.id for row in rows]
 
 
 def test_比較は古いextrasではなく現在のvideoを読む(tmp_path):
     project = make_project(tmp_path / "p", script=SCRIPT)
     assert run_build(project).returncode == 0
-    extras = project / "out" / "extras"
+    extras = out_of(project) / "extras"
     extras.mkdir()
     (extras / "timeline.json").write_text('{"lines": []}', encoding="utf-8")
 
-    assert read_timeline(project / "out")["lines"]
+    assert read_timeline(out_of(project))["lines"]

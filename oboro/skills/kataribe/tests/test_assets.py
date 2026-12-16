@@ -46,11 +46,11 @@ def archive(tmp_path_factory) -> Path:
 
 
 @pytest.fixture
-def places(tmp_path, monkeypatch) -> tuple[Path, Path]:
-    cache, assets = tmp_path / "cache", tmp_path / "assets"
-    monkeypatch.setenv("KATARIBE_CHAR_CACHE", str(cache))
+def places(tmp_path, monkeypatch) -> Path:
+    """素材の置き場（KATARIBE_CHAR_SOURCES）。"""
+    assets = tmp_path / "assets"
     monkeypatch.setenv("KATARIBE_CHAR_SOURCES", str(assets))
-    return cache, assets
+    return assets
 
 
 def write_definitions(tmp_path: Path, monkeypatch, *definitions: dict) -> None:
@@ -61,48 +61,36 @@ def write_definitions(tmp_path: Path, monkeypatch, *definitions: dict) -> None:
     monkeypatch.setenv("KATARIBE_CHAR_DEFS", str(directory))
 
 
-def write_manifest(cache: Path, item: dict, **changes) -> None:
+# ---------- 3つの状態（キャッシュは持たない） ----------
+
+
+def test_以前の版のキャッシュが残っていても_状態は素材だけで決まり_キャッシュ済みは出ない(archive, places, tmp_path, monkeypatch, capsys):
+    item = definition(archive)
+    old = Path.home() / ".cache" / "kataribe" / "characters" / item["id"]
+    old.mkdir(parents=True)
     source = item["source"]
-    (cache / item["id"]).mkdir(parents=True)
-    manifest = {"psd_md5": source["psd_md5"], "psd": source["psd"], "scale": item["scale"], "layers": [], **changes}
-    (cache / item["id"] / "manifest.json").write_text(json.dumps(manifest), encoding="utf-8")
-
-
-# ---------- 4つの状態 ----------
-
-
-def test_manifest_が定義と一致すれば_キャッシュ済み(archive, places):
-    item = definition(archive)
-    write_manifest(places[0], item)
-
-    assert art.asset_state(item) == art.ASSET_CACHED
-
-
-def test_manifest_が定義と違えば_キャッシュ済みにしない(archive, places):
-    item = definition(archive)
-    write_manifest(places[0], item, scale=0.25)
+    manifest = {"psd_md5": source["psd_md5"], "psd": source["psd"], "scale": item["scale"], "layers": []}
+    (old / "manifest.json").write_text(json.dumps(manifest), encoding="utf-8")
+    write_definitions(tmp_path, monkeypatch, item)
 
     assert art.asset_state(item) == art.ASSET_MISSING
-
-
-def test_壊れた_manifest_はキャッシュ済みにしない(archive, places):
-    item = definition(archive)
-    (places[0] / item["id"]).mkdir(parents=True)
-    (places[0] / item["id"] / "manifest.json").write_text("{", encoding="utf-8")
-
-    assert art.asset_state(item) == art.ASSET_MISSING
+    assert main(["assets"]) == 0
+    output = capsys.readouterr().out
+    assert "キャッシュ済み" not in output
+    assert "ずんだもん: 素材なし" in output
+    assert (old / "manifest.json").is_file()  # 以前のキャッシュは消さない
 
 
 def test_置き場所に_MD5_の一致する_zip_があれば_zip_あり(archive, places):
-    places[1].mkdir()
-    shutil.copyfile(archive, places[1] / ZIP_NAME)
+    places.mkdir()
+    shutil.copyfile(archive, places / ZIP_NAME)
 
     assert art.asset_state(definition(archive)) == art.ASSET_ZIP
 
 
 def test_置き場所に展開済み_PSD_があれば_PSD_あり(archive, places):
-    places[1].mkdir()
-    make_psd(places[1] / PSD_NAME)
+    places.mkdir()
+    make_psd(places / PSD_NAME)
 
     assert art.asset_state(definition(archive)) == art.ASSET_PSD
 
@@ -112,31 +100,29 @@ def test_zip_も_PSD_もなければ_素材なし(archive, places):
 
 
 def test_MD5_の違う_zip_は_zip_ありにしない(archive, places):
-    places[1].mkdir()
-    (places[1] / ZIP_NAME).write_bytes(b"other")
+    places.mkdir()
+    (places / ZIP_NAME).write_bytes(b"other")
 
     assert art.asset_state(definition(archive)) == art.ASSET_MISSING
 
 
-def test_状態は_キャッシュ_zip_PSD_の優先順で決まる(archive, places):
+def test_状態は_zip_PSD_の優先順で決まる(archive, places):
     item = definition(archive)
     assert art.asset_state(item) == art.ASSET_MISSING
-    places[1].mkdir()
-    make_psd(places[1] / PSD_NAME)
+    places.mkdir()
+    make_psd(places / PSD_NAME)
     assert art.asset_state(item) == art.ASSET_PSD
-    shutil.copyfile(archive, places[1] / ZIP_NAME)
+    shutil.copyfile(archive, places / ZIP_NAME)
     assert art.asset_state(item) == art.ASSET_ZIP
-    write_manifest(places[0], item)
-    assert art.asset_state(item) == art.ASSET_CACHED
 
 
 # ---------- assets コマンド ----------
 
 
 def speaker_lines(capsys) -> list[str]:
-    """assets の出力のうち、話者ごとの行（最後の行は出力先の既定）。"""
+    """assets の出力のうち、話者ごとの行（最後の行は成果物と素材の置き場）。"""
     lines = capsys.readouterr().out.splitlines()
-    assert lines[-1].startswith("出力先の既定: ")
+    assert lines[-1].startswith(("置き場: ", "警告: 成果物と立ち絵素材の置き場が分かれています。"))
     return lines[:-1]
 
 
@@ -147,8 +133,8 @@ def test_assets_は話者ごとに1行を出し_素材なしは手順を示し�
         definition(archive, speaker="ずんだもん"),
         definition(archive, speaker="四国めたん"),
     )
-    places[1].mkdir()
-    make_psd(places[1] / PSD_NAME)
+    places.mkdir()
+    make_psd(places / PSD_NAME)
 
     # ずんだもんは別ファイル名にして素材なしにする
     z = json.loads((tmp_path / "definitions" / "0.json").read_text(encoding="utf-8"))
@@ -163,18 +149,18 @@ def test_assets_は話者ごとに1行を出し_素材なしは手順を示し�
     assert len(out) == 2
     assert out[1] == "四国めたん: PSD あり"
     assert out[0].startswith("ずんだもん: 素材なし（警告: ")
-    assert PAGE in out[0] and "missing.zip" in out[0] and "missing.psd" in out[0] and str(places[1]) in out[0]
+    assert PAGE in out[0] and "missing.zip" in out[0] and "missing.psd" in out[0] and str(places) in out[0]
 
 
-def test_assets_はネットワーク接続_zip_の展開_キャッシュへの書き込みをしない(archive, places, tmp_path, monkeypatch, capsys):
+def test_assets_はネットワーク接続_zip_の展開_書き出しをしない(archive, places, tmp_path, monkeypatch, capsys):
     write_definitions(
         tmp_path,
         monkeypatch,
         definition(archive, speaker="ずんだもん"),
         definition(archive, speaker="四国めたん"),
     )
-    places[1].mkdir()
-    shutil.copyfile(archive, places[1] / ZIP_NAME)
+    places.mkdir()
+    shutil.copyfile(archive, places / ZIP_NAME)
 
     def forbidden(*args, **kwargs):
         raise AssertionError("assets が禁止された処理を呼びました")
@@ -185,8 +171,8 @@ def test_assets_はネットワーク接続_zip_の展開_キャッシュへの�
 
     assert main(["assets"]) == 0
     assert speaker_lines(capsys) == ["ずんだもん: zip あり", "四国めたん: zip あり"]
-    assert not places[0].exists()
-    assert [path.name for path in places[1].iterdir()] == [ZIP_NAME]
+    assert [path.name for path in places.iterdir()] == [ZIP_NAME]
+    assert list(Path.home().iterdir()) == []  # キャッシュも作らない
 
 
 def test_実際の定義でも5人すべて手動配置として状態を出し_getuploaderやwixを含まない(places, monkeypatch, capsys):
@@ -203,7 +189,7 @@ def test_実際の定義でも5人すべて手動配置として状態を出し_
     assert "wixsite.com" not in joined
 
 
-# ---------- 置き場所の決め方（KATARIBE_CHAR_SOURCES > kataribe.char_sources > kataribe.output_dir > ~/Movies/kataribe） ----------
+# ---------- 置き場所の決め方（KATARIBE_CHAR_SOURCES > kataribe.char_sources > kataribe.output_dir。既定はない） ----------
 
 
 def write_oboro_config(tmp_path: Path, monkeypatch, text: str) -> Path:
@@ -215,7 +201,6 @@ def write_oboro_config(tmp_path: Path, monkeypatch, text: str) -> Path:
 
 
 def test_環境変数がなければ_oboro_の設定ファイルの_kataribe_char_sources_の_zip_を使う(archive, tmp_path, monkeypatch, capsys):
-    monkeypatch.setenv("KATARIBE_CHAR_CACHE", str(tmp_path / "cache"))
     monkeypatch.delenv("KATARIBE_CHAR_SOURCES", raising=False)
     write_definitions(tmp_path, monkeypatch, definition(archive))
     zips = tmp_path / "zips"
@@ -228,7 +213,6 @@ def test_環境変数がなければ_oboro_の設定ファイルの_kataribe_cha
 
 
 def test_char_sources_がなければ_kataribe_output_dir_の_assets_と直下を探す(archive, tmp_path, monkeypatch, capsys):
-    monkeypatch.setenv("KATARIBE_CHAR_CACHE", str(tmp_path / "cache"))
     monkeypatch.delenv("KATARIBE_CHAR_SOURCES", raising=False)
     kataribe_dir = tmp_path / "kataribe"
     kataribe_dir.mkdir()
@@ -282,7 +266,7 @@ def test_優先順は_環境変数_char_sources_output_dir_既定(places, tmp_pa
         monkeypatch,
         f'[kataribe]\nchar_sources = "{tmp_path / "from-char"}"\noutput_dir = "{tmp_path / "from-out"}"\n',
     )
-    assert art.sources_root() == places[1]
+    assert art.sources_root() == places
 
     monkeypatch.delenv("KATARIBE_CHAR_SOURCES")
     assert art.sources_root() == tmp_path / "from-char"
@@ -292,12 +276,19 @@ def test_優先順は_環境変数_char_sources_output_dir_既定(places, tmp_pa
 
 
 @pytest.mark.parametrize("text", [None, '[org]\ndir = "~/org"\n'], ids=["設定ファイルなし", "kataribe_の表なし"])
-def test_設定ファイルに_kataribe_がなければ_既定は_Movies_kataribe_assets(text, tmp_path, monkeypatch):
+def test_設定ファイルに_kataribe_がなければ_素材の置き場は未設定で_assets_は設定の方法を示す(text, archive, tmp_path, monkeypatch, capsys):
     monkeypatch.delenv("KATARIBE_CHAR_SOURCES", raising=False)
-    if text is not None:
+    write_definitions(tmp_path, monkeypatch, definition(archive))
+    if text is None:
+        monkeypatch.setenv("OBORO_CONFIG", str(tmp_path / "missing-config.toml"))
+    else:
         write_oboro_config(tmp_path, monkeypatch, text)
 
-    assert art.sources_root() == Path.home() / "Movies" / "kataribe" / "assets"
+    assert art.sources_root() is None
+    assert main(["assets"]) == 0
+    [line] = speaker_lines(capsys)
+    assert line.startswith("ずんだもん: 素材なし（警告: ")
+    assert "置き場が未設定です。/setup-oboro で oboro の設定ファイルに kataribe.output_dir を書き" in line
 
 
 @pytest.mark.parametrize(
@@ -306,7 +297,6 @@ def test_設定ファイルに_kataribe_がなければ_既定は_Movies_katarib
     ids=["TOML_でない", "文字列でない", "空", "表でない"],
 )
 def test_設定ファイルが読めないか値の形が違えば_設定ファイルを示して失敗する(text, archive, tmp_path, monkeypatch, capsys):
-    monkeypatch.setenv("KATARIBE_CHAR_CACHE", str(tmp_path / "cache"))
     monkeypatch.delenv("KATARIBE_CHAR_SOURCES", raising=False)
     write_definitions(tmp_path, monkeypatch, definition(archive))
     config = write_oboro_config(tmp_path, monkeypatch, text)
@@ -339,29 +329,23 @@ def test_output_dir配下の展開済みPSDを認識してbuildできる(archive
     defs = tmp_path / "definitions"
     defs.mkdir()
     (defs / "fake.json").write_text(json.dumps(definition(archive), ensure_ascii=False), encoding="utf-8")
-    cache = tmp_path / "cache"
     monkeypatch.setenv("KATARIBE_CHAR_DEFS", str(defs))
-    monkeypatch.setenv("KATARIBE_CHAR_CACHE", str(cache))
     monkeypatch.delenv("KATARIBE_CHAR_SOURCES", raising=False)
 
     assert art.asset_state(definition(archive)) == art.ASSET_PSD
 
     project = make_project(tmp_path / "p")
-    env = {
-        "OBORO_CONFIG": str(config),
-        "KATARIBE_CHAR_DEFS": str(defs),
-        "KATARIBE_CHAR_CACHE": str(cache),
-    }
-    monkeypatch.delenv("KATARIBE_CHAR_SOURCES", raising=False)
+    env = {"OBORO_CONFIG": str(config), "KATARIBE_CHAR_DEFS": str(defs)}
     result = run_build(project, extra_env=env)
     assert result.returncode == 0, result.stderr
-    assert (cache / "fake" / "manifest.json").is_file()
-    assert art.asset_state(definition(archive)) == art.ASSET_CACHED
+    assert art.asset_state(definition(archive)) == art.ASSET_PSD
+    assert not (Path.home() / ".cache" / "kataribe" / "characters").exists()
 
-    # キャッシュ済みなので元の PSD を消しても 2 回目の build が通る
+    # キャッシュを持たないので、素材を消すと次の build は素材を探して失敗する（素材は置いたままにする）
     psd_path.unlink()
     second = run_build(project, extra_env=env)
-    assert second.returncode == 0, second.stderr
+    assert second.returncode == 1
+    assert "立ち絵素材が見つかりません" in second.stderr
 
 
 def test_成果物フォルダ内のPSDは立ち絵素材として拾わない(archive, tmp_path, monkeypatch):
@@ -377,7 +361,6 @@ def test_成果物フォルダ内のPSDは立ち絵素材として拾わない(a
     make_psd(marker_artifact / PSD_NAME)
 
     write_oboro_config(tmp_path, monkeypatch, f'[kataribe]\noutput_dir = "{kataribe_dir}"\n')
-    monkeypatch.setenv("KATARIBE_CHAR_CACHE", str(tmp_path / "cache"))
     monkeypatch.delenv("KATARIBE_CHAR_SOURCES", raising=False)
 
     assert art.asset_state(definition(archive)) == art.ASSET_MISSING
@@ -393,20 +376,15 @@ def test_zipと展開済みPSDの両方がある場合はMD5検証付きZIPを�
     defs = tmp_path / "definitions"
     defs.mkdir()
     (defs / "fake.json").write_text(json.dumps(definition(archive), ensure_ascii=False), encoding="utf-8")
-    cache = tmp_path / "cache"
     monkeypatch.setenv("KATARIBE_CHAR_DEFS", str(defs))
-    monkeypatch.setenv("KATARIBE_CHAR_CACHE", str(cache))
     monkeypatch.delenv("KATARIBE_CHAR_SOURCES", raising=False)
 
     assert art.asset_state(definition(archive)) == art.ASSET_ZIP
+    assert art._obtain_source(definition(archive)) == (assets_dir / ZIP_NAME, None)
 
     project = make_project(tmp_path / "p")
-    result = run_build(
-        project,
-        extra_env={"OBORO_CONFIG": str(config), "KATARIBE_CHAR_DEFS": str(defs), "KATARIBE_CHAR_CACHE": str(cache)},
-    )
+    result = run_build(project, extra_env={"OBORO_CONFIG": str(config), "KATARIBE_CHAR_DEFS": str(defs)})
     assert result.returncode == 0, result.stderr
-    assert md5_of(cache / "fake" / "source.zip") == md5_of(archive)
 
 
 def test_実際の定義は全5話者が手動配置形式で素材を同梱しない():
@@ -431,7 +409,6 @@ def zundamon_env(tmp_path: Path, item: dict) -> dict[str, str]:
     (directory / "fake.json").write_text(json.dumps(item, ensure_ascii=False), encoding="utf-8")
     return {
         "KATARIBE_CHAR_DEFS": str(directory),
-        "KATARIBE_CHAR_CACHE": str(tmp_path / "cache"),
         "KATARIBE_CHAR_SOURCES": str(tmp_path / "assets"),
     }
 
@@ -465,7 +442,7 @@ def test_lint_は台本で使わない話者の素材なしを警告しない(ar
     metan["source"]["psd"] = "missing.psd"
     for name, item in {"a": definition(archive), "b": metan}.items():
         (directory / f"{name}.json").write_text(json.dumps(item, ensure_ascii=False), encoding="utf-8")
-    env = {"KATARIBE_CHAR_DEFS": str(directory), "KATARIBE_CHAR_CACHE": str(tmp_path / "c"), "KATARIBE_CHAR_SOURCES": str(assets_dir)}
+    env = {"KATARIBE_CHAR_DEFS": str(directory), "KATARIBE_CHAR_SOURCES": str(assets_dir)}
     lint_env(monkeypatch, env)
 
     result = run_lint(project)
@@ -526,7 +503,7 @@ def test_素材未配置エラーの案内文は実際に探索元を決めた�
         art._obtain_source(item)
     assert "kataribe.output_dir" in str(exc.value)
 
-    # 4. いずれも未設定の既定のとき
+    # 4. いずれも未設定のとき（既定の置き場はない）
     monkeypatch.setenv("OBORO_CONFIG", str(tmp_path / "missing-config.toml"))
     with pytest.raises(art.ArtError) as exc:
         art._obtain_source(item)
@@ -550,10 +527,10 @@ def test_別名や再梱包の_zip_でも_中身_PSD_の_MD5_が一致すれば_
     item = definition(archive, speaker="四国めたん")
     item["source"]["file"] = "四国めたん立ち絵素材.zip"
     write_definitions(tmp_path, monkeypatch, item)
-    places[1].mkdir()
+    places.mkdir()
     with zipfile.ZipFile(archive) as z:
         psd_bytes = z.read(f"素材/{PSD_NAME}")
-    repacked = _repack_zip(places[1] / placed_name, psd_bytes)
+    repacked = _repack_zip(places / placed_name, psd_bytes)
     assert md5_of(repacked) != md5_of(archive)
 
     assert art.asset_state(item) == art.ASSET_ZIP
@@ -564,16 +541,16 @@ def test_別名や再梱包の_zip_でも_中身_PSD_の_MD5_が一致すれば_
 
 def test_壊れた_zip_と無関係な_zip_が混在してもスキップし_無関係な_zip_の中身は読まない(archive, places, monkeypatch):
     item = definition(archive)
-    places[1].mkdir()
+    places.mkdir()
     # 壊れた ZIP（名前順で先頭に来るようにする）
-    (places[1] / "00-broken.zip").write_bytes(b"not a zip file")
+    (places / "00-broken.zip").write_bytes(b"not a zip file")
     # 対象 PSD を含まない無関係な ZIP
-    unrelated = places[1] / "01-unrelated.zip"
+    unrelated = places / "01-unrelated.zip"
     with zipfile.ZipFile(unrelated, "w") as z:
         z.writestr("other.txt", "hello")
         z.writestr("another.psd", b"unrelated-psd-bytes")
     # 別名の正しい ZIP
-    valid = places[1] / "02-valid-renamed.zip"
+    valid = places / "02-valid-renamed.zip"
     shutil.copyfile(archive, valid)
 
     opened_archives: list[Path] = []
@@ -595,10 +572,10 @@ def test_壊れた_zip_と無関係な_zip_が混在してもスキップし_無
 def test_対象_PSD_はあるが_MD5_が不一致の_zip_は_ArtError_で拒否し_assets_で不一致を案内する(archive, places, tmp_path, monkeypatch, capsys):
     item = definition(archive)
     write_definitions(tmp_path, monkeypatch, item)
-    places[1].mkdir()
+    places.mkdir()
     bad_bytes = b"tampered-psd-bytes"
     bad_md5 = __import__("hashlib").md5(bad_bytes).hexdigest()
-    _repack_zip(places[1] / "wrong-content.zip", bad_bytes)
+    _repack_zip(places / "wrong-content.zip", bad_bytes)
 
     assert art.asset_state(item) == art.ASSET_MISSING
     with pytest.raises(art.ArtError) as exc:
@@ -617,8 +594,8 @@ def test_対象_PSD_はあるが_MD5_が不一致の_zip_は_ArtError_で拒否�
 def test_展開済み_PSD_も_MD5_不一致なら拒否する(archive, places, tmp_path, monkeypatch, capsys):
     item = definition(archive)
     write_definitions(tmp_path, monkeypatch, item)
-    places[1].mkdir()
-    bad_psd = places[1] / PSD_NAME
+    places.mkdir()
+    bad_psd = places / PSD_NAME
     bad_psd.write_bytes(b"corrupted-psd")
     bad_md5 = md5_of(bad_psd)
 
@@ -633,38 +610,3 @@ def test_展開済み_PSD_も_MD5_不一致なら拒否する(archive, places, t
     assert main(["assets"]) == 0
     [line] = speaker_lines(capsys)
     assert "素材なし" in line and PSD_NAME in line and "MD5" in line
-
-
-def test_旧形式_manifest_のキャッシュ互換と_新形式への透過的な再生成(archive, places):
-    cache, _ = places
-    item = definition(archive)
-    char_dir = cache / item["id"]
-    char_dir.mkdir(parents=True)
-    legacy = {"md5": "a" * 32, "psd": item["source"]["psd"], "scale": item["scale"], "layers": []}
-    (char_dir / "manifest.json").write_text(json.dumps(legacy), encoding="utf-8")
-
-    # 1. 旧 manifest のみ（展開済み PSD 由来のキャッシュ）はキャッシュ済み扱い
-    assert art.asset_state(item) == art.ASSET_CACHED
-
-    # 2. 旧 manifest + 対象 PSD が一致する source.zip もキャッシュ済み扱い
-    shutil.copyfile(archive, char_dir / "source.zip")
-    assert art.asset_state(item) == art.ASSET_CACHED
-
-    # 3. scale が変わってキャッシュ無効になっても、source.zip の PSD MD5 が一致すれば透過的に再生成して新 manifest を書く
-    rescaled = json.loads(json.dumps(item))
-    rescaled["scale"] = 0.25
-    assert art.asset_state(rescaled) == art.ASSET_MISSING
-    _, rebuilt = art._prepare(rescaled)
-    assert rebuilt["psd_md5"] == rescaled["source"]["psd_md5"]
-    assert "md5" not in rebuilt
-    assert art.asset_state(rescaled) == art.ASSET_CACHED
-
-    # 4. 旧 manifest + 対象 PSD が不一致の source.zip はキャッシュ済みにしない
-    (char_dir / "manifest.json").write_text(json.dumps(legacy), encoding="utf-8")
-    _repack_zip(char_dir / "source.zip", b"wrong-psd")
-    assert art.asset_state(item) == art.ASSET_MISSING
-
-    # 5. 新形式 manifest で psd_md5 が違えばキャッシュ済みにしない
-    shutil.rmtree(char_dir)
-    write_manifest(cache, item, psd_md5="0" * 32)
-    assert art.asset_state(item) == art.ASSET_MISSING

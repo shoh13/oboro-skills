@@ -4,7 +4,7 @@ import subprocess
 import sys
 from pathlib import Path
 
-from conftest import SCRIPT, build_and_read_spoken, make_project
+from conftest import SCRIPT, build_and_read_spoken, make_project, out_of
 
 from kataribe.adapters.voicevox import Spoken
 from kataribe.project import load_project
@@ -105,7 +105,7 @@ def test_readingsコマンドは_エンジンへ合成と同じ文と声を渡�
     assert "s1-2 [ずんだもん] えーと" in result.stdout
     assert "エンジンの読み: （空。エンジンは読みを返しませんでした）" in result.stdout
     assert "自動では判定できません" in result.stdout
-    assert not (project / "out").exists()  # 読みの確認は、出力を作らない
+    assert not out_of(project).exists()  # 読みの確認は、出力を作らない
 
 
 def test_独自のTTSを使うときは_読みを取らず_理由と戻し方を示して失敗する(engine, tmp_path):

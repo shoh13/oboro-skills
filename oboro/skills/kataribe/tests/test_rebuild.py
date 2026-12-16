@@ -2,13 +2,13 @@ import json
 import sys
 
 import pytest
-from conftest import FAKE_TTS, make_project, run_build, run_lint
+from conftest import FAKE_TTS, make_project, out_of, run_build, run_lint
 
-STALE = "前回の out/ は古いままです"
+STALE = "出力先の前回の video.html は古いままです"
 
 
 def snapshot(project):
-    out = project / "out"
+    out = out_of(project)
     return {str(p.relative_to(out)): p.read_bytes() for p in sorted(out.rglob("*")) if p.is_file()}
 
 
@@ -20,7 +20,9 @@ def break_script(project):
 
 
 def leftovers(project):
-    return [p.name for p in project.iterdir() if p.name.startswith(".kataribe")]
+    """出力先の隣（一時ディレクトリを作る場所）に残った一時ディレクトリ。"""
+    parent = out_of(project).parent
+    return [p.name for p in parent.iterdir() if p.name.startswith(".kataribe")] if parent.exists() else []
 
 
 def test_TTSが失敗した再ビルドは_前回のoutを変えず_古いと警告して失敗する(project):
@@ -53,7 +55,7 @@ def test_初回のビルドの失敗では_outを作らず_警告も出ない(pr
 
     assert result.returncode == 1
     assert STALE not in result.stderr
-    assert not (project / "out").exists()
+    assert not out_of(project).exists()
     assert leftovers(project) == []
 
 
@@ -70,8 +72,8 @@ def test_lintの失敗では_前回のoutがあっても警告を出さない(pr
 def test_extrasなしの再ビルドは_前回のextras_mp4_framesに触らない(project):
     assert run_build(project, args=["--extras"]).returncode == 0
     for name in ("mp4", "frames"):
-        (project / "out" / name).mkdir()
-        (project / "out" / name / "keep.txt").write_text(name, encoding="utf-8")
+        (out_of(project) / name).mkdir()
+        (out_of(project) / name / "keep.txt").write_text(name, encoding="utf-8")
     kept = {k: v for k, v in snapshot(project).items() if k.split("/")[0] in ("extras", "mp4", "frames")}
 
     assert run_build(project).returncode == 0
@@ -88,9 +90,9 @@ def test_成功した再ビルドは_video_htmlとtranscriptを新しい内容�
 
     assert run_build(project, args=["--extras"]).returncode == 0
 
-    assert "新しい題名" in (project / "out" / "video.html").read_text(encoding="utf-8")
-    assert "新しい題名" in (project / "out" / "transcript.md").read_text(encoding="utf-8")
-    assert json.loads((project / "out" / "extras" / "timeline.json").read_text(encoding="utf-8"))["title"] == "新しい題名"
+    assert "新しい題名" in (out_of(project) / "video.html").read_text(encoding="utf-8")
+    assert "新しい題名" in (out_of(project) / "transcript.md").read_text(encoding="utf-8")
+    assert json.loads((out_of(project) / "extras" / "timeline.json").read_text(encoding="utf-8"))["title"] == "新しい題名"
     assert leftovers(project) == []
 
 
@@ -143,7 +145,7 @@ def test_最初のビルドの差し替え中に失敗したら_outを作らな�
         cli.build(project)
 
     monkeypatch.undo()
-    assert not (project / "out").exists()
+    assert not out_of(project).exists()
     assert leftovers(project) == []
 
 
@@ -176,5 +178,5 @@ def test_outを指定したビルドは_そのディレクトリに出力し_プ
 
     assert result.returncode == 0, result.stderr
     assert sorted(p.name for p in out.iterdir()) == ["transcript.md", "video.html"]
-    assert not (project / "out").exists()
-    assert leftovers(out.parent) == []
+    assert not out_of(project).exists()
+    assert [p.name for p in out.parent.iterdir() if p.name.startswith(".kataribe")] == []

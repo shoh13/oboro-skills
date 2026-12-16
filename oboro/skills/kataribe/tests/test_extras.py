@@ -1,14 +1,14 @@
 import json
 import wave
 
-from conftest import SCRIPT, make_project, run_build
+from conftest import SCRIPT, make_project, out_of, run_build
 from fake_art import ART_TERMS_TITLE, ART_TERMS_URL
 
 SCRIPT_SOURCES = {**SCRIPT, "sources": [{"title": "出典A", "url": "https://example.com/a"}]}
 
 
 def extras(project):
-    return project / "out" / "extras"
+    return out_of(project) / "extras"
 
 
 def test_extras_を付けないときは_副産物を出さない(project):
@@ -72,4 +72,4 @@ def test_TTSが失敗したときは_副産物も出さない(project):
     result = run_build(project, tts_cmd="/nonexistent/kataribe-tts", args=["--extras"])
 
     assert result.returncode != 0
-    assert not (project / "out").exists()
+    assert not out_of(project).exists()

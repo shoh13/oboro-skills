@@ -1,5 +1,5 @@
 import pytest
-from conftest import seek
+from conftest import out_of, seek
 
 LINE_STARTS = [0.0, 0.10, 0.24, 0.42]  # こんにちは(5字)、はじめましょう(7字)、二つ目のシーンです(9字)、おしまい(4字) を 0.02秒/字 で積み上げた開始時刻
 
@@ -52,7 +52,7 @@ def long_player(browser, tmp_path):
     assert run_build(project).returncode == 0
     page = browser.new_page()
     page.set_default_timeout(5000)
-    page.goto((project / "out" / "video.html").as_uri())
+    page.goto((out_of(project) / "video.html").as_uri())
     page.wait_for_function("document.getElementById('kataribe-audio').readyState >= 1")
     yield page
     page.close()

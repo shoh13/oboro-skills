@@ -36,8 +36,8 @@ uv run --project "$K" kataribe verify "$P" > "$P/verify.log" 2>&1
 - 単一HTMLには、つないだ音声を AAC（48 kbps、m4a）にして埋め込む（`data:audio/mp4`）。ffmpeg は `imageio-ffmpeg` のもの（`KATARIBE_FFMPEG` で差し替え可）。変換できないときは build は失敗する。副産物の `audio.wav` と `mp4` は WAV のまま。
 - 既定のアダプターは VOICEVOX（Docker）。Docker が動いている必要がある。初回はイメージを取得する。
 - `KATARIBE_TTS_CMD` に別のアダプターコマンドを指定すると、差し替えられる（そのときは、読みを確かめる `readings` は使えない）。
-- TTS が動いていないとき、build は失敗として終了し、`out/` を作らない（初回）。
-- 出力（`video.html`、`transcript.md`、`--extras` のときは `extras/`）は、出力先と同じ場所（既定はプロジェクトの下）の一時ディレクトリ（`.kataribe-out-*`）に全部作ってから `out/` へ移す。途中で失敗したときは、`out/` は前回のまま。
-- build が失敗しても、前回の `out/` はそのまま残る。前回の `out/video.html` があるときは、標準エラーに「前回の out/ は古いままです（今回の台本は反映されていません）」を添える（`lint` の失敗では出さない）。
-- `--extras` なしで build し直しても、前回の `out/extras`、`out/mp4`、`out/frames` には触らない。
-- `out/video.html` が16 MiB（16,777,216 バイト）を超えるときは、build は失敗する（ファイルを直接渡せる大きさに収めるため）。標準エラーに、実際のバイト数と上限を示す。前回の `out/` はそのまま残る。
+- TTS が動いていないとき、build は失敗として終了し、出力先を作らない（初回）。
+- 出力（`video.html`、`transcript.md`、`--extras` のときは `extras/`）は、出力先と同じ場所（既定は `<ルート>`）の一時ディレクトリ（`.kataribe-out-*`）に全部作ってから出力先へ移す。途中で失敗したときは、出力先は前回のまま。
+- build が失敗しても、出力先の前回の成果物はそのまま残る。前回の `<出力先>/video.html` があるときは、標準エラーに「出力先の前回の video.html は古いままです（今回の台本は反映されていません）」を添える（`lint` の失敗では出さない）。
+- `--extras` なしで build し直しても、前回の `<出力先>/extras`、`<出力先>/mp4`、`<出力先>/frames` には触らない。
+- `<出力先>/video.html` が16 MiB（16,777,216 バイト）を超えるときは、build は失敗する（ファイルを直接渡せる大きさに収めるため）。標準エラーに、実際のバイト数と上限を示す。出力先の前回の成果物はそのまま残る。

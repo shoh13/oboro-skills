@@ -4,13 +4,13 @@ import json
 import re
 
 import pytest
-from conftest import run_build
+from conftest import out_of, run_build
 
-STALE = "前回の out/ は古いままです"
+STALE = "出力先の前回の video.html は古いままです"
 
 
 def embedded(project) -> tuple[str, bytes]:
-    html = (project / "out" / "video.html").read_text(encoding="utf-8")
+    html = (out_of(project) / "video.html").read_text(encoding="utf-8")
     match = re.search(r'<audio id="kataribe-audio" src="data:(audio/[^;]+);base64,([^"]+)"', html)
     assert match, "音声が単一HTMLに埋め込まれていません"
     return match.group(1), base64.b64decode(match.group(2))
@@ -30,7 +30,7 @@ def test_単一HTMLの音声はAACのm4aで埋め込まれ_WAVは含まれない
 def test_AACの音声は_ブラウザで再生でき_長さはタイムラインとほぼ同じ(browser, project):
     assert run_build(project).returncode == 0
     page = browser.new_page()
-    page.goto((project / "out" / "video.html").as_uri())
+    page.goto((out_of(project) / "video.html").as_uri())
     page.wait_for_function("document.getElementById('kataribe-audio').readyState >= 1")
 
     duration = page.evaluate("document.getElementById('kataribe-audio').duration")
@@ -44,12 +44,12 @@ def test_AACの音声は_ブラウザで再生でき_長さはタイムライン
 def test_副産物の音声は_WAVのまま(project):
     assert run_build(project, args=["--extras"]).returncode == 0
 
-    assert (project / "out" / "extras" / "audio.wav").read_bytes()[:4] == b"RIFF"
+    assert (out_of(project) / "extras" / "audio.wav").read_bytes()[:4] == b"RIFF"
 
 
 def test_AACに変換できないときは_buildは失敗し_前回のoutを残す(project):
     assert run_build(project).returncode == 0
-    before = (project / "out" / "video.html").read_bytes()
+    before = (out_of(project) / "video.html").read_bytes()
 
     result = run_build(project, extra_env={"KATARIBE_FFMPEG": "/nonexistent/ffmpeg"})
 
@@ -57,7 +57,7 @@ def test_AACに変換できないときは_buildは失敗し_前回のoutを残�
     assert "AAC" in result.stderr
     assert STALE in result.stderr
     assert "Traceback" not in result.stderr
-    assert (project / "out" / "video.html").read_bytes() == before
+    assert (out_of(project) / "video.html").read_bytes() == before
 
 
 def test_AACを再生できないブラウザでは_Chromeを入れるよう示して止める(browser):

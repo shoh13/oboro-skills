@@ -1,5 +1,5 @@
 import pytest
-from conftest import SCRIPT, make_project, run_build, run_lint
+from conftest import SCRIPT, make_project, out_of, run_build, run_lint
 
 
 def script_with(chapters):
@@ -42,7 +42,7 @@ def test_重複したIDは_lintとbuildが_IDと場所を示して失敗し_TTS�
         assert place in result.stderr
     assert "TTS" not in result.stderr
     assert "Traceback" not in result.stderr
-    assert not (project / "out").exists()
+    assert not out_of(project).exists()
 
 
 EMPTY = {
@@ -64,7 +64,7 @@ def test_空のIDは_lintとbuildが_場所を示して失敗し_TTSも呼ばな
     assert place in result.stderr
     assert "TTS" not in result.stderr
     assert "Traceback" not in result.stderr
-    assert not (project / "out").exists()
+    assert not out_of(project).exists()
 
 
 def test_大文字小文字だけが違うシーンIDは_lintとbuildを通る(tmp_path):

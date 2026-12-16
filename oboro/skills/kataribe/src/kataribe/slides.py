@@ -1,7 +1,7 @@
 """スライド（kataribe slides）。
 
 台本の地の文（speaker のない行）を解説として本文に出し、立ち絵のキャラクターが表情を変えながら
-コメントしていく PowerPoint（out/slides.pptx）を作る。音声は合成しない。コメントは、バラエティ番組のテロップの
+コメントしていく PowerPoint（<出力先>/slides.pptx）を作る。音声は合成しない。コメントは、バラエティ番組のテロップの
 ように、解説の枠の下に、話者のテーマカラーの大きな文字で出す（左右の詰めでも話者を区別する）。
 
 台本の1行が1枚のスライドになる（シーンの行を進めるたびに、地の文が積み上がり、テロップと表情が変わる）。
@@ -586,7 +586,7 @@ def lint_slides(root: Path) -> list[str]:
 
 
 def build_slides(root: Path, warn: Callable[[list[str]], None], out: Path | None = None) -> None:
-    """出力先（既定は out/）に slides.pptx を作る。出力先の他のファイル（video.html など）には触らない。"""
+    """出力先に slides.pptx を作る。出力先の他のファイル（video.html など）には触らない。"""
     project = load_project(root, slides=True)
     warn(slide_warnings(project))
     cast = build_cast(project)

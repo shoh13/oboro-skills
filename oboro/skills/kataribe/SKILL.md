@@ -6,7 +6,7 @@ allowed-tools: Bash(uv run --frozen --project * kataribe assets*)
 ---
 # kataribe
 
-台本（`script.json`）から、字幕・シーン・章・立ち絵が音声の実測長に同期して切り替わる単一HTML `out/video.html` と文字起こし `out/transcript.md`（mp4 も作れる）か、スライド（`out/slides.pptx`）を作る。話者はずんだもん・四国めたん・春日部つむぎ・雨晴はう・あんこもんから2人まで。行ごとに話者と表情を決める掛け合いの形式。
+台本（`script.json`）から、字幕・シーン・章・立ち絵が音声の実測長に同期して切り替わる単一HTML `video.html` と文字起こし `transcript.md`（mp4 も作れる）か、スライド（`slides.pptx`）を作る。話者はずんだもん・四国めたん・春日部つむぎ・雨晴はう・あんこもんから2人まで。行ごとに話者と表情を決める掛け合いの形式。
 
 ## 動画か、スライドか
 
@@ -23,10 +23,10 @@ allowed-tools: Bash(uv run --frozen --project * kataribe assets*)
 
 !`uv run --frozen --project ${CLAUDE_SKILL_DIR} kataribe assets 2>&1 || echo "kataribe assets を実行できませんでした。build.md の「仮想環境の置き場所」の手順で同じコマンドを手動で実行し、その結果を使う"`
 
-5人それぞれの素材の状態（`キャッシュ済み` `zip あり` `PSD あり` `素材なし`）を1行ずつ出し、最後の行に出力先の既定（`出力先の既定: …`）を出す。ネットワークに接続せず、zip を展開せず、キャッシュに書き込まない。素材なしの話者がいても終了コードは0。状態の意味と取得手順は [references/characters.md](references/characters.md)。
+5人それぞれの素材の状態（`zip あり` `PSD あり` `素材なし`）を1行ずつ出し、最後の行に成果物と立ち絵素材の置き場（`置き場: …`）を出す。2つが分かれているとき（素材だけを `KATARIBE_CHAR_SOURCES` か `kataribe.char_sources` で別の場所にしたとき）は、最後の行が `警告: 成果物と立ち絵素材の置き場が分かれています。…` になる。ルートが決まっていないとき（設定に `kataribe.output_dir` がない）は、最後の行が `置き場: 未設定です。…` になる。ネットワークに接続せず、zip を展開せず、何も書き出さない。素材なしの話者がいても終了コードは0。状態の意味と取得手順は [references/characters.md](references/characters.md)。
 
 - 話者をユーザーに聞くときは、`素材なし` 以外の話者だけを候補にする。
-- 立ち絵素材は自動取得しない。ユーザーが `素材なし` の話者を希望したら、公式配布元から利用者自身が入手して `<kataribe.output_dir>/assets`（既定 `~/Movies/kataribe/assets`、直下配置・展開済み PSD も可）へ置く手順を示し、入手するか別の話者にするかを決めてから台本を書く。入手後に `assets` を再実行する。
+- 立ち絵素材は自動取得しない。build と slides は実行のたびに素材から書き出す（キャッシュはない）ので、素材は置いたままにする。ユーザーが `素材なし` の話者を希望したら、公式配布元から利用者自身が入手して `assets` の最後の行が示す立ち絵素材の置き場（直下配置・展開済み PSD も可。最後の行が `置き場: 未設定です` なら、先に下の「プロジェクトの場所と出力先」の手順でルートを決める）へ置く手順を示し、入手するか別の話者にするかを決めてから台本を書く。入手後に `assets` を再実行する。
 - 生成物（`video.html` / `slides.pptx`）には立ち絵 PNG が埋め込まれる。春日部つむぎ公式立ち絵 v2.0 は動画以外の営利利用不可（`slides.pptx` の営利利用不可）。
 
 ## 話者の口調
@@ -76,9 +76,11 @@ allowed-tools: Bash(uv run --frozen --project * kataribe assets*)
 
 ## プロジェクトの場所と出力先
 
-- 台本から作るとき、プロジェクト（`script.json`・`scenes.html`・`readings.json`）を置くディレクトリは、ユーザーが指定していなければファイルを書く前に聞く。出力先も、指定がなく `assets` の最後の行が `出力先の既定: <プロジェクト>/out`（設定がない）なら、同じときに聞く。決めずに作り始めない（プラグインのディレクトリの中に勝手に作らない）。
+- 台本から作るとき、プロジェクト（`script.json`・`scenes.html`・`readings.json`）を置くディレクトリは、ユーザーが指定していなければファイルを書く前に聞く。決めずに作り始めない（プラグインのディレクトリの中に勝手に作らない）。
+- ユーザーが出力先を指定しておらず、`assets` の最後の行が `置き場: 未設定です。…` なら、ファイルを書く前に、成果物と立ち絵素材を置くルートをユーザーに聞く。答えは次のどちらかで使う。ユーザーに `/setup-oboro` を実行してもらい、`kataribe.output_dir` に書く（素材の置き場も決まる）。または、各コマンドに `--out <ルート>/<プロジェクトのディレクトリ名>` を付ける（成果物の置き場だけが決まる）。推測で置き場を決めない。
 - 作成先をユーザーに聞いて答えを得たら、そのディレクトリに書き込めるかを確かめてから確定する（例: `mkdir -p <作成先> && test -w <作成先>`）。書き込めなければ、理由を示して別の場所をユーザーに聞く。
-- 出力先は `--out <ディレクトリ>` で指定する（`build`・`shoot`・`verify`・`layout`・`mp4` に同じ値を付ける）。付けなければ、設定の `kataribe.output_dir` の下の `<プロジェクトのディレクトリ名>-<8文字>`（絶対パスから作るので、名前の同じ別のプロジェクトは別の出力先）、設定がなければ `<project>/out`。実際のパスは各コマンドが標準エラーに出す `出力先: …` で知り、作り終えたらユーザーに伝える。`assets` の最後の行に `kataribe.output_dir` があって指定もなければ、聞かず `--out` も付けない。
+- `--out` を付けないときの出力先は `<ルート>/<プロジェクトのディレクトリ名>-<8文字>`（絶対パスから作るので、名前の同じ別のプロジェクトは別の出力先）。ルートは設定の `kataribe.output_dir` で、立ち絵素材と同じ。既定のルートはなく、設定も `--out` もなければ、`build`・`slides`・`shoot`・`verify`・`layout`・`mp4` は出力せずに終了コード 1 で止まる（`/setup-oboro` と `--out` の案内を出す）。`--out` を付けるときは、`build`・`shoot`・`verify`・`layout`・`mp4` に同じ値を付ける。実際のパスは、`--out` を付けないときに各コマンドが標準エラーに出す `出力先: …` で知り、作り終えたらユーザーに伝える。
+- 以前の既定（`<project>/out`）に成果物があると、コマンドが警告を出す（新しい出力先と、移す `mv` のコマンド）。設定がなくて止まるときも、そのことを添える。ファイルは移さず、警告をユーザーに伝え、移すか、`--out <project>/out` で使い続けるかを決めてもらう。
 
 ## 作る
 
@@ -86,11 +88,11 @@ allowed-tools: Bash(uv run --frozen --project * kataribe assets*)
 uv run --project <プラグインのルート> kataribe build <project> [--out <出力先>]
 ```
 
-- 音声は行ごとに VOICEVOX（既定は Docker）で合成し、キャッシュする。全行がキャッシュにあれば、エンジンを起動しない。出力は一時ディレクトリに全部作ってから `out/` へ移す。失敗しても前回の `out/` は残る。
+- 音声は行ごとに VOICEVOX（既定は Docker）で合成し、キャッシュする。全行がキャッシュにあれば、エンジンを起動しない。出力は一時ディレクトリに全部作ってから出力先へ移す。失敗しても、出力先の前回の成果物は残る。
 - 初回は依存パッケージの取得に `pypi.org` と `files.pythonhosted.org` への接続が要る。`uv run` が仮想環境をプラグインに作れないときは、`UV_PROJECT_ENVIRONMENT="$HOME/.cache/kataribe/venv"` と `--frozen` を付ける。
 - コマンドごとに要るもの: `assets`・`lint` はなし／`readings`・`build` は Docker（VOICEVOX）／`shoot`・`verify`・`layout`・`mp4` はブラウザ（Google Chrome）。
 - サンドボックスで Docker やブラウザが拒否されたら、権限を回避せず、コマンドをユーザーに渡して出力をプロジェクト内のファイルに保存してもらい、そのファイルを読む（[references/build.md](references/build.md)）。
-- 詳細（キャッシュ、ffmpeg、16 MiB の上限、前回の `out/` の扱い）は [references/build.md](references/build.md)。
+- 詳細（音声のキャッシュ、ffmpeg、16 MiB の上限、前回の成果物の扱い）は [references/build.md](references/build.md)。
 
 **読みの手順（build の前に行う）:**
 
@@ -120,11 +122,11 @@ uv run --project <プラグインのルート> kataribe verify <project> [--out 
 
 再生の完走、シーンの順、字幕の出現、章と行の数、`data-at`・`data-out` の表示、進行変数、立ち絵の表情と口の段階を見る。すべて OK なら終了コード0。詳細は [references/checks.md](references/checks.md)。
 
-**shoot**（シーンごとの画像を `out/frames/` に出す。`--at start|mid|end|full|changes`）と **layout**（図のはみ出しと立ち絵との重なりを検査する）は [references/checks.md](references/checks.md) と [references/scenes.md](references/scenes.md)。
+**shoot**（シーンごとの画像を `<出力先>/frames/` に出す。`--at start|mid|end|full|changes`）と **layout**（図のはみ出しと立ち絵との重なりを検査する）は [references/checks.md](references/checks.md) と [references/scenes.md](references/scenes.md)。
 
 ## 出力の追加（build --extras、mp4）
 
-- `build --extras` は `out/extras/` に `audio.wav`・`captions.vtt`・`timeline.json`・`TERMS.txt` を出す。音声を配るときは `TERMS.txt` を必ず添える。
-- `mp4 <project>` は、`build --extras` の後に `out/mp4/video.mp4` を作る。詳細は [references/output.md](references/output.md)。
+- `build --extras` は `<出力先>/extras/` に `audio.wav`・`captions.vtt`・`timeline.json`・`TERMS.txt` を出す。音声を配るときは `TERMS.txt` を必ず添える。
+- `mp4 <project>` は、`build --extras` の後に `<出力先>/mp4/video.mp4` を作る。詳細は [references/output.md](references/output.md)。
 
 場面ごとの詳細は `references/` に分けた（`characters`・`lint`・`build`・`readings`・`scenes`・`player`・`checks`・`output`・`slides`）。

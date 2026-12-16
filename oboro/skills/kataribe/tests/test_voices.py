@@ -1,5 +1,5 @@
 import pytest
-from conftest import SCRIPT, make_project, run_build, run_lint
+from conftest import SCRIPT, make_project, out_of, run_build, run_lint
 
 from kataribe.art import _sides
 from kataribe.voices import VOICES, VOICEVOX_TERMS, allowed_voices, terms_links, video_credits, video_terms_links
@@ -72,7 +72,7 @@ def test_春日部つむぎの台本は_buildを通り_利用条件に春日部�
     result = run_build(project, args=["--extras"])
 
     assert result.returncode == 0, result.stderr
-    terms = (project / "out" / "extras" / "TERMS.txt").read_text(encoding="utf-8")
+    terms = (out_of(project) / "extras" / "TERMS.txt").read_text(encoding="utf-8")
     assert "VOICEVOX:春日部つむぎ" in terms
     assert "https://tsumugi-official.studio.site/rule" in terms
     assert "https://zunko.jp/con_ongen_kiyaku.html" not in terms
@@ -91,7 +91,7 @@ def test_3人目の話者は_lintとbuildが場所と使っている話者を示
         assert result.returncode != 0
         assert "lines[2].speaker" in result.stderr and "2人まで" in result.stderr
         assert "四国めたん、ずんだもん" in result.stderr
-    assert not (project / "out").exists()
+    assert not out_of(project).exists()
 
 
 @pytest.mark.parametrize(

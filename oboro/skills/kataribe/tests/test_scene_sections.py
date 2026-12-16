@@ -1,5 +1,5 @@
 import pytest
-from conftest import SCENES, SCRIPT, make_project, run_build, run_lint
+from conftest import SCENES, SCRIPT, make_project, out_of, run_build, run_lint
 
 ALL = '<section data-scene="s1">1</section>\n<section data-scene="s2">2</section>\n<section data-scene="s3">3</section>\n'
 
@@ -24,7 +24,7 @@ def test_台本のシーンに対応するsectionがないと_シーンIDと場�
     assert "chapters[0].scenes[1]" in result.stderr
     assert "TTS" not in result.stderr
     assert "Traceback" not in result.stderr
-    assert not (project / "out").exists()
+    assert not out_of(project).exists()
 
 
 @pytest.mark.parametrize("command", ["lint", "build"])
@@ -50,7 +50,7 @@ def test_同じdata_sceneのsectionが2つあると_シーンIDと行番号を�
     assert "1行目" in result.stderr and "3行目" in result.stderr
     assert "TTS" not in result.stderr
     assert "Traceback" not in result.stderr
-    assert not (project / "out").exists()
+    assert not out_of(project).exists()
 
 
 def test_台本にないIDのsectionが重複しているときも_失敗する(tmp_path):
@@ -75,7 +75,7 @@ def test_台本にないsectionは_警告を出して続行し_終了コード�
     assert len(warnings) == 1
     assert "extra" in warnings[0] and "4行目" in warnings[0]
     if command == "build":
-        assert (project / "out" / "video.html").is_file()
+        assert (out_of(project) / "video.html").is_file()
 
 
 @pytest.mark.parametrize("command", ["lint", "build"])

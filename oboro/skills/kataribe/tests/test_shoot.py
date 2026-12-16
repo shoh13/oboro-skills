@@ -3,7 +3,7 @@ import io
 import struct
 
 import pytest
-from conftest import make_project, run_build, run_shoot
+from conftest import make_project, out_of, run_build, run_shoot
 from kataribe.browser import FREEZE_CSS
 from kataribe.shoot import seek_and_wait
 
@@ -40,7 +40,7 @@ def test_atを指定しないと_endでシーンごとのPNGが_out_framesに出
     result = run_shoot(built)
 
     assert result.returncode == 0, result.stderr
-    frames = built / "out" / "frames"
+    frames = out_of(built) / "frames"
     assert sorted(path.name for path in frames.iterdir()) == ["s1-end.png", "s2-end.png", "s3-end.png"]
     for path in frames.iterdir():
         width, height = png_size(path.read_bytes())
@@ -52,7 +52,7 @@ def test_プロジェクトを相対パスで指定しても_撮影できる(bui
     result = run_shoot(built.relative_to(built.parent), cwd=built.parent)
 
     assert result.returncode == 0, result.stderr
-    assert sorted(path.name for path in (built / "out" / "frames").iterdir()) == ["s1-end.png", "s2-end.png", "s3-end.png"]
+    assert sorted(path.name for path in (out_of(built) / "frames").iterdir()) == ["s1-end.png", "s2-end.png", "s3-end.png"]
 
 from kataribe.shoot import capture_times
 
@@ -92,7 +92,7 @@ def test_行が0_3秒より短いとき_撮る時刻はその行の中央にな�
 
 def reference(browser, project, seconds: float) -> bytes:
     page = browser.new_page(viewport={"width": 1280, "height": 720}, device_scale_factor=1)
-    page.goto((project / "out" / "video.html").as_uri())
+    page.goto((out_of(project) / "video.html").as_uri())
     page.wait_for_function("document.getElementById('kataribe-audio').readyState >= 1")
     # shoot と同じ撮影の条件（動きを止める CSS と、立ち絵の準備を待つシーク）で撮る
     page.add_style_tag(content=FREEZE_CSS)
@@ -117,14 +117,14 @@ def test_写っているのは_そのシーンの画面で_別のシーンに食
 
     images = {}
     for scene, seconds in SCENE_TIMES[at].items():
-        shot = (built / "out" / "frames" / f"{scene}-{at}.png").read_bytes()
+        shot = (out_of(built) / "frames" / f"{scene}-{at}.png").read_bytes()
         assert pixels(shot) == pixels(reference(browser, built, seconds)), f"{scene}-{at}.png が、そのシーンの画面と一致しません"
         images[scene] = pixels(shot)
     assert len(set(images.values())) == 3
 
 
 def test_atを変えて撮っても_前の画像は上書きされず残る(built):
-    frames = built / "out" / "frames"
+    frames = out_of(built) / "frames"
     assert run_shoot(built, "start").returncode == 0
     start_images = {path.name: path.read_bytes() for path in frames.iterdir()}
 
@@ -142,7 +142,7 @@ def test_同じatで撮り直すと_同じ名前の画像が置き換わり_成�
     result = run_shoot(built, "end")
 
     assert result.returncode == 0, result.stderr
-    assert sorted(path.name for path in (built / "out" / "frames").iterdir()) == ["s1-end.png", "s2-end.png", "s3-end.png"]
+    assert sorted(path.name for path in (out_of(built) / "frames").iterdir()) == ["s1-end.png", "s2-end.png", "s3-end.png"]
 
 
 def test_out_video_htmlがないとき_先にbuildするよう示して失敗する(tmp_path):
@@ -153,7 +153,7 @@ def test_out_video_htmlがないとき_先にbuildするよう示して失敗す
     assert result.returncode != 0
     assert "build" in result.stderr
     assert "Traceback" not in result.stderr
-    assert not (project / "out").exists()
+    assert not out_of(project).exists()
 
 
 UNUSABLE_IDS = ["../evil", "a/b", "a\\b", ".", "..", "a:b", "a*b", "a?b", 'a"b', "a<b", "a>b", "a|b", "ctrl\x01", "trail.", "trail "]
@@ -172,7 +172,7 @@ def test_ファイル名に使えないシーンIDのとき_何も出力せず_�
     assert result.returncode != 0
     assert "シーン" in result.stderr
     assert "Traceback" not in result.stderr
-    assert not list((project / "out").rglob("*.png"))
+    assert not list(out_of(project).rglob("*.png"))
     assert not list(tmp_path.rglob("evil*"))
 
 
@@ -195,7 +195,7 @@ def test_大文字小文字だけ違うシーンIDは_画像が上書きされ�
     assert "Intro" in result.stderr and "intro" in result.stderr
     assert "大文字小文字" in result.stderr
     assert "Traceback" not in result.stderr
-    assert not list((project / "out").rglob("*.png"))
+    assert not list(out_of(project).rglob("*.png"))
 
 
 def test_シークが完了しないとき_待ち続けずに_時間切れで失敗する(browser):
@@ -213,7 +213,7 @@ def test_シークが完了すれば_待たずに戻る(browser, built):
     from kataribe.shoot import seek_and_wait
 
     page = browser.new_page()
-    page.goto((built / "out" / "video.html").as_uri())
+    page.goto((out_of(built) / "video.html").as_uri())
     page.wait_for_function("document.getElementById('kataribe-audio').readyState >= 1")
 
     seek_and_wait(page, 0.3, timeout_ms=5000)
@@ -232,7 +232,7 @@ def test_行単位の出現があると_atによって画像が変わる(tmp_pat
     assert run_build(project).returncode == 0
     for at in ("start", "mid", "end"):
         assert run_shoot(project, at).returncode == 0
-    frames = project / "out" / "frames"
+    frames = out_of(project) / "frames"
 
     def image(scene: str, at: str) -> tuple[tuple[int, int], bytes]:
         return pixels((frames / f"{scene}-{at}.png").read_bytes())
@@ -257,7 +257,7 @@ def shot_s1(tmp_path, name, style, soft):
     assert run_build(project).returncode == 0
     result = run_shoot(project, "end")
     assert result.returncode == 0, result.stderr
-    return project, pixels((project / "out" / "frames" / "s1-end.png").read_bytes())
+    return project, pixels((out_of(project) / "frames" / "s1-end.png").read_bytes())
 
 
 def test_撮影のとき_animationとtransitionは完了状態になる_動きのない画面と同じ画像になる(tmp_path):
@@ -270,13 +270,13 @@ def test_撮影のとき_animationとtransitionは完了状態になる_動き�
 def test_撮影のための無効化は_単一HTMLには残らない(tmp_path):
     project, _ = shot_s1(tmp_path, "moving", MOTION_STYLE, "soft")
 
-    text = (project / "out" / "video.html").read_text(encoding="utf-8")
+    text = (out_of(project) / "video.html").read_text(encoding="utf-8")
     assert "animation: fade 10s forwards" in text
     assert "animation-duration: 0s" not in text
 
 
 def test_out_framesに今回のシーンに対応しない画像があると_警告を出して続行し_ファイルは消さない(built):
-    frames = built / "out" / "frames"
+    frames = out_of(built) / "frames"
     frames.mkdir(parents=True)
     stale = ["old-end.png", "old-start.png", "a-b-mid.png"]
     keep = ["s1-mid.png", "notes.txt", "readme.png", "s2-other.png"]
@@ -312,7 +312,7 @@ def test_outを指定すると_そこのvideo_htmlから撮り_そこのframes�
 
     assert result.returncode == 0, result.stderr
     assert sorted(path.name for path in (out / "frames").iterdir()) == ["s1-end.png", "s2-end.png", "s3-end.png"]
-    assert not (project / "out").exists()
+    assert not out_of(project).exists()
 
 
 def test_outを指定してvideo_htmlがないとき_outつきのbuildを示して失敗する(tmp_path):

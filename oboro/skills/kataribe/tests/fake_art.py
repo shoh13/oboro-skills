@@ -105,8 +105,8 @@ def write_definitions(directory: Path, archive: Path, **overrides) -> Path:
 
 
 def fake_art_env(root: Path, **overrides) -> dict[str, str]:
-    """素材の zip、定義、キャッシュを root の下に作り、build に渡す環境変数を返す。"""
+    """素材の zip と定義を root の下に作り、build に渡す環境変数を返す。"""
     assets = root / "assets"
     archive = make_zip(assets)
     definitions = write_definitions(root / "definitions", archive, **overrides)
-    return {"KATARIBE_CHAR_DEFS": str(definitions), "KATARIBE_CHAR_CACHE": str(root / "cache"), "KATARIBE_CHAR_SOURCES": str(assets)}
+    return {"KATARIBE_CHAR_DEFS": str(definitions), "KATARIBE_CHAR_SOURCES": str(assets)}

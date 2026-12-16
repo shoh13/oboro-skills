@@ -1,5 +1,5 @@
 import pytest
-from conftest import make_project, run_build, run_lint
+from conftest import make_project, out_of, run_build, run_lint
 
 # conftest の SCRIPT: s1 は2行（行番号 0、1）、s2 は1行（0）、s3 は1行（0）
 
@@ -44,7 +44,7 @@ def test_不正な属性は_lintとbuildのどちらでも_TTSの前に場所を
         assert value in result.stderr
         assert "Traceback" not in result.stderr
         assert "TTS" not in result.stderr
-    assert not (project / "out").exists()
+    assert not out_of(project).exists()
 
 
 def test_エラーには_scenes_htmlの行番号とシーンIDと要素名が出る(tmp_path):

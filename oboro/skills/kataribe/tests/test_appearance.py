@@ -1,7 +1,7 @@
 import json
 
 import pytest
-from conftest import SCRIPT, make_project, run_build, seek
+from conftest import SCRIPT, make_project, out_of, run_build, seek
 
 # s1 は4行、各行 5 字 = 0.10 秒。行の開始は 0、0.10、0.20、0.30。s2 は1行（0.40〜0.50）。
 LINE_TIMES = [0.05, 0.15, 0.25, 0.35]
@@ -20,7 +20,7 @@ def open_scenes(browser, tmp_path, scenes_html: str, name: str = "p"):
     assert result.returncode == 0, result.stderr
     page = browser.new_page()
     page.set_default_timeout(5000)
-    page.goto((project / "out" / "video.html").as_uri())
+    page.goto((out_of(project) / "video.html").as_uri())
     page.wait_for_function("document.getElementById('kataribe-audio').readyState >= 1")
     return page
 

@@ -2,7 +2,7 @@ import json
 import re
 
 import pytest
-from conftest import SCRIPT, build_and_read_spoken, make_project, run_build, run_lint
+from conftest import SCRIPT, build_and_read_spoken, make_project, out_of, run_build, run_lint
 
 
 def script_with_lines(*lines: dict) -> dict:
@@ -64,12 +64,12 @@ def test_字幕と文字起こしとタイムラインは_読みの影響を受�
     )
     assert run_build(project).returncode == 0
 
-    html = (project / "out" / "video.html").read_text(encoding="utf-8")
+    html = (out_of(project) / "video.html").read_text(encoding="utf-8")
     timeline_json = re.search(r'id="kataribe-timeline">(.*?)</script>', html, re.S)
     assert timeline_json
     texts = [line["text"] for line in json.loads(timeline_json.group(1))["lines"]]
     assert texts == ["APIを使います", "Claudeです"]
-    transcript = (project / "out" / "transcript.md").read_text(encoding="utf-8")
+    transcript = (out_of(project) / "transcript.md").read_text(encoding="utf-8")
     assert "APIを使います" in transcript and "Claudeです" in transcript
     assert "エーピーアイ" not in transcript and "クロード" not in transcript
 

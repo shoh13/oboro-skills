@@ -1,7 +1,7 @@
-from conftest import SCENES, make_project, run_build
+from conftest import SCENES, make_project, out_of, run_build
 
 LIMIT = 16 * 1024 * 1024
-STALE = "前回の out/ は古いままです"
+STALE = "出力先の前回の video.html は古いままです"
 
 
 def pad_scenes(project, size):
@@ -9,7 +9,7 @@ def pad_scenes(project, size):
 
 
 def html_size(project):
-    return (project / "out" / "video.html").stat().st_size
+    return (out_of(project) / "video.html").stat().st_size
 
 
 def padding_to(project, target):
@@ -31,7 +31,7 @@ def test_単一HTMLがちょうど16MiBなら_buildは成功する(tmp_path):
 def test_16MiBを1バイトでも超えたら_buildは失敗し_前回のoutを残す(tmp_path):
     project = make_project(tmp_path / "p")
     padding = padding_to(project, LIMIT + 1)
-    before = (project / "out" / "video.html").read_bytes()
+    before = (out_of(project) / "video.html").read_bytes()
     pad_scenes(project, padding)
 
     result = run_build(project)
@@ -40,8 +40,8 @@ def test_16MiBを1バイトでも超えたら_buildは失敗し_前回のoutを�
     assert "16,777,217 バイト" in result.stderr
     assert "上限 16,777,216 バイト" in result.stderr
     assert STALE in result.stderr
-    assert (project / "out" / "video.html").read_bytes() == before
-    assert [p.name for p in project.iterdir() if p.name.startswith(".kataribe")] == []
+    assert (out_of(project) / "video.html").read_bytes() == before
+    assert [p.name for p in out_of(project).parent.iterdir() if p.name.startswith(".kataribe")] == []
 
 
 def test_初回のbuildで16MiBを超えたら_outを作らない(tmp_path):
@@ -53,4 +53,4 @@ def test_初回のbuildで16MiBを超えたら_outを作らない(tmp_path):
     assert result.returncode == 1
     assert "上限 16,777,216 バイト" in result.stderr
     assert STALE not in result.stderr
-    assert not (project / "out").exists()
+    assert not out_of(project).exists()

@@ -1,14 +1,14 @@
 import sys
 
-from conftest import run_build
+from conftest import out_of, run_build
 
 
 def test_台本と画面と辞書の3ファイルからビルドが完了し_単一HTMLと文字起こしが出力される(project):
     result = run_build(project)
 
     assert result.returncode == 0, result.stderr
-    assert (project / "out" / "video.html").is_file()
-    transcript = (project / "out" / "transcript.md").read_text(encoding="utf-8")
+    assert (out_of(project) / "video.html").is_file()
+    transcript = (out_of(project) / "transcript.md").read_text(encoding="utf-8")
     assert "テスト動画" in transcript
     assert "最初の章" in transcript
     assert "こんにちは" in transcript
@@ -20,7 +20,7 @@ def test_TTSアダプターが実行できないとき_理由を表示して失�
 
     assert result.returncode != 0
     assert "TTS" in result.stderr
-    assert not (project / "out").exists()
+    assert not out_of(project).exists()
 
 
 def test_TTSアダプターが失敗したとき_アダプターの理由を表示して失敗し_出力を作らない(project, tmp_path):
@@ -31,7 +31,7 @@ def test_TTSアダプターが失敗したとき_アダプターの理由を表�
 
     assert result.returncode != 0
     assert "エンジンに接続できません" in result.stderr
-    assert not (project / "out").exists()
+    assert not out_of(project).exists()
 
 
 def test_画面や台本に置換用の記号に似た文字列があっても_そのまま出力される(tmp_path):
@@ -46,7 +46,7 @@ def test_画面や台本に置換用の記号に似た文字列があっても_�
 
     assert run_build(project).returncode == 0, "build"
 
-    html = (project / "out" / "video.html").read_text(encoding="utf-8")
+    html = (out_of(project) / "video.html").read_text(encoding="utf-8")
     assert "<p>{{TIMELINE}} {{JS}} {{AUDIO}}</p>" in html
     assert "<title>{{CSS}}の使い方</title>" in html
 
@@ -72,4 +72,4 @@ def test_入力ファイルが読めないとき_どのファイルか表示し�
 
     assert result.returncode != 0
     assert message in result.stderr
-    assert not (project / "out").exists()
+    assert not out_of(project).exists()

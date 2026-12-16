@@ -1,7 +1,8 @@
 import json
+from pathlib import Path
 
 import pytest
-from conftest import SCRIPT, make_project, run_build, run_lint, seek
+from conftest import SCRIPT, make_project, out_of, run_build, run_lint, seek
 from fake_art import fake_art_env
 
 DIALOGUE = {
@@ -42,7 +43,7 @@ def page(browser, tmp_path):
     assert result.returncode == 0, result.stderr
     page = browser.new_page(viewport={"width": 1280, "height": 900})
     page.set_default_timeout(5000)
-    page.goto((project / "out" / "video.html").as_uri())
+    page.goto((out_of(project) / "video.html").as_uri())
     yield page
     page.close()
 
@@ -106,7 +107,7 @@ def toned(browser, tmp_path):
     result = run_build(project, extra_env={"FAKE_TTS_TONE": "1"})
     assert result.returncode == 0, result.stderr
     page = browser.new_page(viewport={"width": 1280, "height": 720}, device_scale_factor=1)
-    page.goto((project / "out" / "video.html").as_uri())
+    page.goto((out_of(project) / "video.html").as_uri())
     page.wait_for_function("document.getElementById('kataribe-audio').readyState >= 1")
     yield page
     page.close()
@@ -158,7 +159,7 @@ def test_立ち絵は_時刻だけで決まる時刻にまばたきし_その間
     project = make_project(tmp_path / "slow", script=DIALOGUE, scenes=SCENES)
     assert run_build(project, extra_env={"FAKE_TTS_SECONDS_PER_CHAR": "0.5"}).returncode == 0  # 約 10 秒の動画
     page = browser.new_page()
-    page.goto((project / "out" / "video.html").as_uri())
+    page.goto((out_of(project) / "video.html").as_uri())
     page.wait_for_function("document.getElementById('kataribe-audio').readyState >= 1")
     blink_at = page.evaluate(FIND_BLINK, "ずんだもん")
     assert blink_at is not None, "約 10 秒の間に、閉じ目のある表情でのまばたきが1回もない"
@@ -179,7 +180,7 @@ def test_立ち絵は_時刻だけで決まる時刻にまばたきし_その間
 def test_話者が1人なら_立ち絵も1人だけ表示される(browser, project):
     assert run_build(project).returncode == 0
     page = browser.new_page()
-    page.goto((project / "out" / "video.html").as_uri())
+    page.goto((out_of(project) / "video.html").as_uri())
 
     assert [c["speaker"] for c in characters(page)] == ["ずんだもん"]
     page.close()
@@ -199,7 +200,7 @@ def test_定義にない表情は_lintが素材を取得せずに_場所と使�
     assert "chapters[0].scenes[0].lines[1].expression「sleepy」" in result.stderr
     assert "使える表情: normal, smile, angry" in result.stderr
     assert "Traceback" not in result.stderr
-    assert not (tmp_path / "art" / "cache").exists()
+    assert not (Path.home() / ".cache" / "kataribe" / "characters").exists()
 
 
 def test_定義で同じ側の2人は_後から出た人が反対側に立つ(browser, tmp_path):
@@ -209,7 +210,7 @@ def test_定義で同じ側の2人は_後から出た人が反対側に立つ(br
     project = make_project(tmp_path / "p", script=script, scenes=SCENES)
     assert run_build(project).returncode == 0
     page = browser.new_page(viewport={"width": 1280, "height": 900})
-    page.goto((project / "out" / "video.html").as_uri())
+    page.goto((out_of(project) / "video.html").as_uri())
 
     chars = by_speaker(page)
 

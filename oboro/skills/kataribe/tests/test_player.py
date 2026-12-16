@@ -1,5 +1,5 @@
 import pytest
-from conftest import run_build, seek, visible_scenes
+from conftest import out_of, run_build, seek, visible_scenes
 
 
 @pytest.mark.parametrize(
@@ -38,7 +38,7 @@ def test_再生中は一時停止でき_ボタンの表記が切り替わる(bro
     project = make_project(tmp_path / "long", script=long_script)
     assert run_build(project).returncode == 0
     page = browser.new_page()
-    page.goto((project / "out" / "video.html").as_uri())
+    page.goto((out_of(project) / "video.html").as_uri())
     page.wait_for_function("document.getElementById('kataribe-audio').readyState >= 1")
 
     page.click("#kataribe-play")
@@ -76,7 +76,7 @@ def test_作者が指定した画面のレイアウトは_表示中のシーン�
     project = make_project(tmp_path / "layout", scenes=scenes)
     assert run_build(project).returncode == 0
     page = browser.new_page()
-    page.goto((project / "out" / "video.html").as_uri())
+    page.goto((out_of(project) / "video.html").as_uri())
     page.wait_for_function("document.getElementById('kataribe-audio').readyState >= 1")
 
     seek(page, 0.05)
