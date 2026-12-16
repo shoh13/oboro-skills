@@ -1,6 +1,7 @@
 {
   "origin": "既存の zundamon.json・metan.json と同じ決め方（9つの表情、口3段階、閉じ目のまばたき）で、春日部つむぎ公式立ち絵素材 v2.0 に合わせて作った定義",
   "id": "tsumugi",
+  "edition": "公式 v2.0",
   "name": "春日部つむぎ",
   "speaker": "春日部つむぎ",
   "color": "#e0a526",

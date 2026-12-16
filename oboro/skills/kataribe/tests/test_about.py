@@ -174,7 +174,8 @@ def test_概要欄HTMLには声と立ち絵のクレジットと更新後の規�
 
     assert "VOICEVOX:春日部つむぎ" in html
     assert "VOICEVOX:雨晴はう" in html
-    assert "立ち絵: 春日部つくし（春日部つむぎ公式立ち絵素材）" in html
+    assert "立ち絵: 坂本アヒル" in html  # どの版の素材もなければ、priority の大きい 3.0 の定義を使う
+    assert "https://tachie.net/w/z7PAuEP0Pi" in html
     assert "立ち絵: 雨晴はう公式立ち絵 v2.0" in html
     assert "https://tsumugi-official.studio.site/rule" in html
     assert "https://amehau.com/rules/amehare-hau-rule" in html
