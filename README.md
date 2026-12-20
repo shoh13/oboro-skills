@@ -11,7 +11,7 @@ shoh13 の自作エージェントスキルを 1 つのプラグイン `oboro` �
 - evidence-research は 2026-12-05 に、必要最小限を guided-setup に折り込んで、持ち主の判断で外しました。
 - resolving-merge-conflicts（mattpocock/skills から消えたスキルを書き直したもの）は、2026-11-25 に足し、2026-11-29 に持ち主の判断で外しました。
 - setup-oboro は 2026-11-28 に足した自作のスキルで、端末ごとの設定ファイルを書きます（下の「端末ごとの設定」）。
-- shitate は 2026-12-21 に足した自作のスキルで、オフライン・印刷対応の単一 HTML 資料を 4 用途プレイブックと 2 モジュラーテーマ（`editorial-quiet`・`swiss-technical`）で仕立てます。
+- shitate は 2026-12-21 に足した自作のスキルで、オフライン・印刷対応の単一 HTML 資料を 4 用途プレイブックと 2 モジュラーテーマ（`editorial-quiet`・`swiss-technical`）で仕立てます。生成後の HTML は `scripts/workbench.py` の Sidecar Workbench（ローカル HTTP・単一ファイル UI）から `:root` トークン・テーマ・節本文の直接編集と QA 検査を行い、編集 UI を残さずに書き戻せます。
 
 外部のスキルの出どころと、このリポジトリから外したもの（k16shikano さんの 2 件、ja-lint-register、2026-11-28 の 6 件、2026-11-29 の 5 件）は `docs/sources.md` にあります。
 
