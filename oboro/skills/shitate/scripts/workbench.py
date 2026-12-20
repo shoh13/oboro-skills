@@ -2,10 +2,12 @@
 from __future__ import annotations
 
 import argparse
+import datetime as dt
 from http import HTTPStatus
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 import json
 from pathlib import Path
+import secrets
 import socket
 import sys
 import threading
@@ -16,6 +18,7 @@ if str(SCRIPTS_DIR) not in sys.path:
     sys.path.insert(0, str(SCRIPTS_DIR))
 
 import qa_check
+import reflexion
 import workbench_io
 
 UI_HTML_PATH = SCRIPTS_DIR / "workbench_ui.html"
@@ -97,6 +100,43 @@ def parse_save_payload(body: dict) -> workbench_io.WriteBackPatch:
     return workbench_io.WriteBackPatch(tokens=tokens, sections=sections, theme=raw_theme)
 
 
+def _require_non_empty_str(body: dict, field: str) -> str:
+    raw = body.get(field)
+    if not isinstance(raw, str):
+        raise ValueError(f"{field} must be a non-empty string")
+    trimmed = raw.strip()
+    if not trimmed:
+        raise ValueError(f"{field} must be a non-empty string")
+    return trimmed
+
+
+def parse_lesson_payload(body: dict) -> dict[str, str]:
+    raw_playbook = body.get("playbook")
+    if not isinstance(raw_playbook, str) or raw_playbook not in reflexion.VALID_PLAYBOOKS:
+        raise ValueError(
+            f"invalid playbook: {raw_playbook!r} (allowed: {', '.join(reflexion.VALID_PLAYBOOKS)})"
+        )
+
+    if "theme" not in body:
+        theme = "all"
+    else:
+        raw_theme = body["theme"]
+        if not isinstance(raw_theme, str):
+            raise ValueError("theme must be a non-empty string")
+        theme = raw_theme.strip()
+        if not theme or (theme != "all" and not workbench_io.THEME_NAME_RE.fullmatch(theme)):
+            raise ValueError(f"invalid theme: {raw_theme!r}")
+
+    return {
+        "playbook": raw_playbook,
+        "theme": theme,
+        "trigger": _require_non_empty_str(body, "trigger"),
+        "before": _require_non_empty_str(body, "before"),
+        "after": _require_non_empty_str(body, "after"),
+        "rule": _require_non_empty_str(body, "rule"),
+    }
+
+
 class _WorkbenchHTTPServer(ThreadingHTTPServer):
     daemon_threads = True
 
@@ -114,6 +154,7 @@ class _WorkbenchHTTPServer(ThreadingHTTPServer):
         self.bound_host = host
         self.qa_driver = qa_driver
         self.write_lock = threading.Lock()
+        self.lesson_lock = threading.Lock()
         super().__init__(server_address, handler_cls)
 
 
@@ -180,7 +221,7 @@ class _WorkbenchHandler(BaseHTTPRequestHandler):
             return
 
         path = self.path.split("?", 1)[0]
-        if path not in ("/api/save", "/api/qa"):
+        if path not in ("/api/save", "/api/qa", "/api/lesson"):
             self._send_json(HTTPStatus.NOT_FOUND, {"error": "not found"})
             return
 
@@ -188,6 +229,35 @@ class _WorkbenchHandler(BaseHTTPRequestHandler):
             body = self._read_json_body()
         except ValueError as exc:
             self._send_json(HTTPStatus.BAD_REQUEST, {"error": str(exc)})
+            return
+
+        if path == "/api/lesson":
+            try:
+                lesson = parse_lesson_payload(body)
+            except ValueError as exc:
+                self._send_json(HTTPStatus.BAD_REQUEST, {"error": str(exc)})
+                return
+            now = dt.datetime.now(dt.timezone.utc).astimezone()
+            lesson_id = f"les-{now.strftime('%Y%m%d')}-{secrets.token_hex(3)}"
+            record = {
+                "id": lesson_id,
+                "created_at": now.isoformat(timespec="seconds"),
+                **lesson,
+            }
+            with self.server.lesson_lock:
+                data_dir = reflexion.resolve_data_dir()
+                records = reflexion.load_lessons(data_dir)
+                records.append(record)
+                reflexion.save_lessons(data_dir, records)
+            self._send_json(
+                HTTPStatus.OK,
+                {
+                    "saved": True,
+                    "id": lesson_id,
+                    "total": len(records),
+                    "bloatWarning": len(records) > reflexion.BLOAT_THRESHOLD,
+                },
+            )
             return
 
         if path == "/api/save":

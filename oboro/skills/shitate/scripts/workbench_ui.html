@@ -551,8 +551,8 @@
       font-family: var(--wb-mono);
       font-size: 11.5px;
       line-height: 1.5;
-      min-height: 180px;
-      flex: 1 1 auto;
+      min-height: 140px;
+      flex: 1 1 180px;
       background: var(--wb-bg);
       color: var(--wb-ink);
     }
@@ -572,7 +572,81 @@
     }
 
     .status-line.is-ok { color: var(--wb-ok); }
+    .status-line.is-warn { color: var(--wb-warn); }
     .status-line.is-err { color: var(--wb-err); }
+
+    .lesson-card {
+      flex: 0 0 auto;
+      background: var(--wb-bg);
+      border: 1px solid var(--wb-border);
+      border-radius: 3px;
+    }
+
+    .lesson-card summary {
+      cursor: pointer;
+      padding: 8px 10px;
+      font-size: 12px;
+      font-weight: 600;
+      color: var(--wb-ink);
+      user-select: none;
+      list-style-position: inside;
+    }
+
+    .lesson-card[open] summary {
+      border-bottom: 1px solid var(--wb-border);
+    }
+
+    .lesson-body {
+      padding: 9px 10px 10px;
+      display: flex;
+      flex-direction: column;
+      gap: 7px;
+    }
+
+    .lesson-grid {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 6px;
+    }
+
+    .lesson-field {
+      display: flex;
+      flex-direction: column;
+      gap: 3px;
+      min-width: 0;
+    }
+
+    .lesson-field label {
+      font-family: var(--wb-mono);
+      font-size: 10.5px;
+      color: var(--wb-muted);
+    }
+
+    .lesson-field input[type="text"],
+    .lesson-field select,
+    .lesson-field textarea {
+      width: 100%;
+      background: var(--wb-surface);
+      color: var(--wb-ink);
+      border: 1px solid var(--wb-border);
+      border-radius: 2px;
+      padding: 5px 7px;
+      font-family: var(--wb-sans);
+      font-size: 11.5px;
+    }
+
+    .lesson-field .is-mono {
+      font-family: var(--wb-mono);
+      font-size: 11px;
+    }
+
+    .lesson-result {
+      display: flex;
+      align-items: center;
+      gap: 6px;
+      flex-wrap: wrap;
+      min-height: 18px;
+    }
   </style>
 </head>
 <body>
@@ -648,6 +722,51 @@
               <button type="button" class="btn" id="btn-save-secondary">HTML 書き戻し</button>
             </div>
             <div class="status-line" id="save-status">未保存の変更はありません</div>
+
+            <details class="lesson-card" id="lesson-card" open>
+              <summary>教訓として登録（lessons.jsonl）</summary>
+              <div class="lesson-body">
+                <div class="action-row">
+                  <button type="button" class="btn" id="btn-lesson-draft">差分から下書き入力</button>
+                </div>
+                <div class="lesson-grid">
+                  <div class="lesson-field">
+                    <label for="lesson-playbook">playbook</label>
+                    <select id="lesson-playbook">
+                      <option value="visual-explainer">visual-explainer</option>
+                      <option value="agent-dashboard">agent-dashboard</option>
+                      <option value="decision-sheet">decision-sheet</option>
+                      <option value="html-deck">html-deck</option>
+                      <option value="all">all</option>
+                    </select>
+                  </div>
+                  <div class="lesson-field">
+                    <label for="lesson-theme">theme</label>
+                    <input type="text" id="lesson-theme" class="is-mono" placeholder="all">
+                  </div>
+                </div>
+                <div class="lesson-field">
+                  <label for="lesson-trigger">trigger（発生場面）</label>
+                  <input type="text" id="lesson-trigger" placeholder="例: visual-explainer のトークン調整時">
+                </div>
+                <div class="lesson-field">
+                  <label for="lesson-before">before（変更前）</label>
+                  <textarea id="lesson-before" class="is-mono" rows="2" placeholder="避ける値や構造"></textarea>
+                </div>
+                <div class="lesson-field">
+                  <label for="lesson-after">after（変更後）</label>
+                  <textarea id="lesson-after" class="is-mono" rows="2" placeholder="採用する値や構造"></textarea>
+                </div>
+                <div class="lesson-field">
+                  <label for="lesson-rule">rule（判断規則・必須）</label>
+                  <textarea id="lesson-rule" rows="2" placeholder="次回 Stage 1〜2 で守る 1 文の判断規則（必須）"></textarea>
+                </div>
+                <div class="action-row">
+                  <button type="button" class="btn" id="btn-save-lesson">教訓を登録</button>
+                </div>
+                <div class="lesson-result status-line" id="lesson-status" role="status">rule を確認してから登録します（自動登録しません）</div>
+              </div>
+            </details>
           </div>
         </div>
       </aside>
@@ -666,6 +785,7 @@
     ];
 
     const EDITABLE_SELECTOR = 'h1, h2, h3, h4, p, li, td, th, dd, dt, figcaption, blockquote, .kpi-value, .kpi-label, .caution-tag';
+    const VALID_PLAYBOOKS = new Set(['agent-dashboard', 'visual-explainer', 'decision-sheet', 'html-deck', 'all']);
 
     const state = {
       meta: null,
@@ -680,6 +800,9 @@
       panelCollapsed: false,
       lastQa: null,
       saving: false,
+      savingLesson: false,
+      lessonPlaybookTouched: false,
+      lessonThemeTouched: false,
     };
 
     const $ = (selector) => document.querySelector(selector);
@@ -1150,6 +1273,155 @@
     function activateTab(tabName) {
       $$('.tab-btn').forEach((b) => b.setAttribute('aria-selected', String(b.dataset.tab === tabName)));
       $$('.tab-panel').forEach((p) => p.classList.toggle('is-open', p.id === `panel-${tabName}`));
+      if (tabName === 'prompt') {
+        prefillLessonDraft(false);
+      }
+    }
+
+    function setLessonStatus(message, tone = '', badgeId = '') {
+      const el = $('#lesson-status');
+      el.textContent = '';
+      el.className = 'lesson-result status-line' + (tone ? ` is-${tone}` : '');
+      if (badgeId) {
+        const badge = document.createElement('span');
+        badge.className = `badge ${tone === 'warn' ? 'badge-warn' : 'badge-ok'}`;
+        badge.id = 'lesson-id-badge';
+        badge.textContent = badgeId;
+        el.appendChild(badge);
+      }
+      el.appendChild(document.createTextNode(message));
+    }
+
+    function buildLessonDraft() {
+      const docType = state.meta?.docType;
+      const playbook = VALID_PLAYBOOKS.has(docType) ? docType : 'all';
+      const theme = state.themeOverride || state.meta?.theme || 'all';
+      const tokenEntries = changedTokenEntries();
+      const editedIds = Object.keys(state.sectionEdits);
+      const activeComments = state.comments.filter((c) => c.sectionId === state.activeSectionId);
+      const targetComments = activeComments.length > 0 ? activeComments : state.comments;
+      const hasEdits = tokenEntries.length > 0 || Boolean(state.themeOverride) || editedIds.length > 0 || targetComments.length > 0;
+      if (!hasEdits) {
+        return { playbook, theme, trigger: '', before: '', after: '', hasEdits: false };
+      }
+
+      const beforeParts = [];
+      const afterParts = [];
+      if (state.themeOverride) {
+        beforeParts.push(`theme: ${state.meta?.theme || '-'}`);
+        afterParts.push(`theme: ${state.themeOverride}`);
+      }
+      for (const [k, v] of tokenEntries) {
+        beforeParts.push(`${k}: ${state.originalTokens[k] || '(new)'}`);
+        afterParts.push(`${k}: ${v}`);
+      }
+      for (const sid of editedIds) {
+        beforeParts.push(`${sid}: 編集前の表現`);
+        afterParts.push(`${sid}: 直接編集後の表現`);
+      }
+      for (const c of targetComments) {
+        beforeParts.push(`[${c.sectionId}] 現行の表現`);
+        afterParts.push(`[${c.sectionId}] ${c.text}`);
+      }
+
+      let trigger = '';
+      if (tokenEntries.length > 0 || state.themeOverride) {
+        const focus = editedIds[0] || targetComments[0]?.sectionId;
+        const kind = tokenEntries.length > 0 ? 'トークン調整時' : 'テーマ調整時';
+        trigger = focus
+          ? `${playbook === 'all' ? '資料' : playbook} の${kind}（${focus}）`
+          : `${playbook === 'all' ? '資料' : playbook} の${kind}`;
+      } else {
+        const focus = targetComments[0]?.sectionId || editedIds[0] || state.activeSectionId || 'セクション';
+        trigger = `${focus} レビュー修正時`;
+      }
+
+      return {
+        playbook,
+        theme,
+        trigger,
+        before: beforeParts.join('; '),
+        after: afterParts.join('; '),
+        hasEdits: true,
+      };
+    }
+
+    function prefillLessonDraft(force) {
+      const draft = buildLessonDraft();
+      const playbookEl = $('#lesson-playbook');
+      const themeEl = $('#lesson-theme');
+      const triggerEl = $('#lesson-trigger');
+      const beforeEl = $('#lesson-before');
+      const afterEl = $('#lesson-after');
+
+      if (force && !draft.hasEdits) {
+        setLessonStatus('下書きに使うトークン変更・直接編集・コメントがありません', 'warn');
+        return;
+      }
+
+      if (force || !state.lessonPlaybookTouched) {
+        playbookEl.value = draft.playbook;
+      }
+      if (force || !state.lessonThemeTouched || !themeEl.value.trim()) {
+        themeEl.value = draft.theme;
+      }
+      if (!draft.hasEdits) return;
+
+      if (force || !triggerEl.value.trim()) triggerEl.value = draft.trigger;
+      if (force || !beforeEl.value.trim()) beforeEl.value = draft.before;
+      if (force || !afterEl.value.trim()) afterEl.value = draft.after;
+      if (force) {
+        setLessonStatus('差分から下書きを入力しました。rule を確認して登録してください');
+      }
+    }
+
+    async function saveLesson() {
+      if (state.savingLesson) return;
+      const playbook = $('#lesson-playbook').value.trim();
+      const theme = $('#lesson-theme').value.trim() || 'all';
+      const trigger = $('#lesson-trigger').value.trim();
+      const before = $('#lesson-before').value.trim();
+      const after = $('#lesson-after').value.trim();
+      const rule = $('#lesson-rule').value.trim();
+
+      const missing = [
+        ['trigger', trigger, '#lesson-trigger'],
+        ['before', before, '#lesson-before'],
+        ['after', after, '#lesson-after'],
+        ['rule', rule, '#lesson-rule'],
+      ].find(([, val]) => !val);
+
+      if (missing) {
+        setLessonStatus(`${missing[0]} を入力してください`, 'err');
+        $(missing[2]).focus();
+        return;
+      }
+
+      state.savingLesson = true;
+      $('#btn-save-lesson').disabled = true;
+      setLessonStatus('登録中...');
+      try {
+        const resp = await fetch('/api/lesson', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ playbook, theme, trigger, before, after, rule }),
+        });
+        const res = await resp.json();
+        if (!resp.ok || !res.saved) {
+          setLessonStatus(`登録失敗: ${res.error || resp.statusText}`, 'err');
+          return;
+        }
+        if (res.bloatWarning) {
+          setLessonStatus(`登録済み（計 ${res.total} 件・上限目安 30 件超、剪定を検討してください）`, 'warn', res.id);
+        } else {
+          setLessonStatus(`登録済み（計 ${res.total} 件）`, 'ok', res.id);
+        }
+      } catch (err) {
+        setLessonStatus(`登録失敗: ${err.message || err}`, 'err');
+      } finally {
+        state.savingLesson = false;
+        $('#btn-save-lesson').disabled = false;
+      }
     }
 
     async function saveToDisk() {
@@ -1277,6 +1549,7 @@
       renderTokenControls();
       renderOutlines();
       renderPrompt();
+      prefillLessonDraft(false);
 
       const frame = $('#doc-frame');
       frame.addEventListener('load', injectFrameEphemeralOverlay);
@@ -1312,6 +1585,10 @@
       $('#btn-save').addEventListener('click', saveToDisk);
       $('#btn-save-secondary').addEventListener('click', saveToDisk);
       $('#btn-run-qa').addEventListener('click', runQa);
+      $('#lesson-playbook').addEventListener('change', () => { state.lessonPlaybookTouched = true; });
+      $('#lesson-theme').addEventListener('input', () => { state.lessonThemeTouched = true; });
+      $('#btn-lesson-draft').addEventListener('click', () => prefillLessonDraft(true));
+      $('#btn-save-lesson').addEventListener('click', saveLesson);
     }
 
     init();

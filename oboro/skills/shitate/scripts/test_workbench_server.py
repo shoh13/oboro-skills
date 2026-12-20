@@ -24,6 +24,7 @@ import workbench_io  # noqa: E402
 
 WORKBENCH_SCRIPT = SCRIPTS_DIR / "workbench.py"
 QA_SCRIPT = SCRIPTS_DIR / "qa_check.py"
+REFLEXION_SCRIPT = SCRIPTS_DIR / "reflexion.py"
 UI_HTML = SCRIPTS_DIR / "workbench_ui.html"
 FIXTURE_HTML = SCRIPTS_DIR / "fixtures" / "visual-explainer-sample.html"
 
@@ -144,7 +145,7 @@ class WorkbenchServerTest(unittest.TestCase):
                 "null",
             ):
                 with self.subTest(origin=bad_origin):
-                    for endpoint in ("/api/save", "/api/qa"):
+                    for endpoint in ("/api/save", "/api/qa", "/api/lesson"):
                         status, _, body = _request(
                             f"{srv.base_url}{endpoint}",
                             method="POST",
@@ -232,6 +233,172 @@ class WorkbenchServerTest(unittest.TestCase):
             qa_report = json.loads(body.decode("utf-8"))
             self.assertEqual(qa_report["verdict"], "UNVERIFIED_STATIC_ONLY")
             self.assertEqual(qa_report["violations"], [])
+
+    def test_post_lesson_validation_persistence_and_bloat_warning(self) -> None:
+        data_dir = self.tmp / "lessons-data"
+        original_bytes = self.target.read_bytes()
+        valid_payload = {
+            "playbook": "visual-explainer",
+            "theme": "editorial-quiet",
+            "trigger": "visual-explainer のトークン調整時",
+            "before": "--accent: #2B485C",
+            "after": "--accent: #9E1B14",
+            "rule": "強調色は背景とのコントラスト 4.5:1 以上を維持し、警戒箇所だけ赤系を使う",
+        }
+
+        with patch.dict(os.environ, {"SHITATE_DATA_DIR": str(data_dir)}):
+            with _ServerFixture(self.target) as srv:
+                invalid_payloads = [
+                    {**valid_payload, "rule": "   "},
+                    {**valid_payload, "playbook": "unknown-playbook"},
+                    {**valid_payload, "theme": "../escape"},
+                    {**valid_payload, "theme": ""},
+                    {**valid_payload, "theme": None},
+                    {**valid_payload, "trigger": ""},
+                    {**valid_payload, "before": "  "},
+                    {**valid_payload, "after": ""},
+                ]
+                for bad in invalid_payloads:
+                    with self.subTest(bad=bad):
+                        status, _, body = _request(
+                            f"{srv.base_url}/api/lesson",
+                            method="POST",
+                            body=json.dumps(bad).encode("utf-8"),
+                            headers={"Content-Type": "application/json"},
+                        )
+                        self.assertEqual(status, 400)
+                        self.assertIn("error", json.loads(body.decode("utf-8")))
+
+                self.assertFalse((data_dir / "lessons.jsonl").exists())
+
+                status, _, body = _request(
+                    f"{srv.base_url}/api/lesson",
+                    method="POST",
+                    body=json.dumps(valid_payload).encode("utf-8"),
+                    headers={"Content-Type": "application/json", "Origin": f"http://127.0.0.1:{srv.port}"},
+                )
+                self.assertEqual(status, 200)
+                res = json.loads(body.decode("utf-8"))
+                self.assertTrue(res["saved"])
+                self.assertRegex(res["id"], r"^les-\d{8}-[0-9a-f]{6}$")
+                self.assertEqual(res["total"], 1)
+                self.assertFalse(res["bloatWarning"])
+                self.assertEqual(self.target.read_bytes(), original_bytes)
+
+                cli = subprocess.run(
+                    [sys.executable, str(REFLEXION_SCRIPT), "lessons", "--playbook", "visual-explainer", "--json"],
+                    capture_output=True,
+                    text=True,
+                    env={**os.environ, "SHITATE_DATA_DIR": str(data_dir)},
+                )
+                self.assertEqual(cli.returncode, 0, cli.stderr)
+                records = json.loads(cli.stdout)
+                self.assertEqual(len(records), 1)
+                self.assertEqual(records[0]["id"], res["id"])
+                for key, val in valid_payload.items():
+                    self.assertEqual(records[0][key], val)
+
+                omitted_theme = {k: v for k, v in valid_payload.items() if k != "theme"}
+                status, _, body = _request(
+                    f"{srv.base_url}/api/lesson",
+                    method="POST",
+                    body=json.dumps(omitted_theme).encode("utf-8"),
+                    headers={"Content-Type": "application/json"},
+                )
+                self.assertEqual(status, 200)
+                res_default = json.loads(body.decode("utf-8"))
+                self.assertEqual(res_default["total"], 2)
+                self.assertFalse(res_default["bloatWarning"])
+                lines = [
+                    json.loads(line)
+                    for line in (data_dir / "lessons.jsonl").read_text(encoding="utf-8").splitlines()
+                    if line.strip()
+                ]
+                self.assertEqual(lines[-1]["theme"], "all")
+
+                seeded = [
+                    {
+                        "id": f"les-20261201-{i:06x}",
+                        "created_at": "2026-12-01T10:00:00+09:00",
+                        **valid_payload,
+                    }
+                    for i in range(30)
+                ]
+                (data_dir / "lessons.jsonl").write_text(
+                    "".join(json.dumps(r, ensure_ascii=False) + "\n" for r in seeded),
+                    encoding="utf-8",
+                )
+                status, _, body = _request(
+                    f"{srv.base_url}/api/lesson",
+                    method="POST",
+                    body=json.dumps(valid_payload).encode("utf-8"),
+                    headers={"Content-Type": "application/json"},
+                )
+                self.assertEqual(status, 200)
+                res_bloat = json.loads(body.decode("utf-8"))
+                self.assertTrue(res_bloat["saved"])
+                self.assertEqual(res_bloat["total"], 31)
+                self.assertTrue(res_bloat["bloatWarning"])
+                self.assertEqual(self.target.read_bytes(), original_bytes)
+
+    @unittest.skipUnless(_has_playwright(), "playwright not installed")
+    def test_playwright_e2e_register_lesson_without_modifying_html(self) -> None:
+        from playwright.sync_api import sync_playwright
+
+        data_dir = self.tmp / "lessons-e2e"
+        original_bytes = self.target.read_bytes()
+        rule_text = "強調色は白背景でコントラスト 4.5:1 以上を保ち、注意箇所のみ赤系を使う"
+
+        with patch.dict(os.environ, {"SHITATE_DATA_DIR": str(data_dir)}):
+            with _ServerFixture(self.target, qa_driver="static") as srv:
+                with sync_playwright() as p:
+                    browser = p.chromium.launch()
+                    try:
+                        context = browser.new_context(viewport={"width": 1440, "height": 900})
+                        page = context.new_page()
+                        page.goto(srv.base_url, wait_until="networkidle")
+                        page.wait_for_selector("#doc-frame")
+                        page.frame_locator("#doc-frame").locator('[data-section-id="sec-01"]').wait_for()
+
+                        accent_input = page.locator('[data-tok-text="--accent"]')
+                        accent_input.fill("#9E1B14")
+                        accent_input.dispatch_event("change")
+
+                        page.locator('[data-tab="prompt"]').click()
+                        self.assertIn("#2B485C", page.locator("#lesson-before").input_value())
+                        self.assertIn("#9E1B14", page.locator("#lesson-after").input_value())
+                        self.assertEqual(page.locator("#lesson-rule").input_value(), "")
+
+                        page.locator("#btn-save-lesson").click()
+                        page.wait_for_function(
+                            "() => document.querySelector('#lesson-status').classList.contains('is-err')"
+                        )
+                        self.assertFalse((data_dir / "lessons.jsonl").exists())
+
+                        page.locator("#lesson-rule").fill(rule_text)
+                        page.locator("#btn-save-lesson").click()
+                        page.locator("#lesson-id-badge").wait_for()
+                        badge_id = page.locator("#lesson-id-badge").text_content().strip()
+                        self.assertRegex(badge_id, r"^les-\d{8}-[0-9a-f]{6}$")
+                        context.close()
+                    finally:
+                        browser.close()
+
+        self.assertEqual(self.target.read_bytes(), original_bytes)
+        cli = subprocess.run(
+            [sys.executable, str(REFLEXION_SCRIPT), "lessons", "--playbook", "visual-explainer", "--json"],
+            capture_output=True,
+            text=True,
+            env={**os.environ, "SHITATE_DATA_DIR": str(data_dir)},
+        )
+        self.assertEqual(cli.returncode, 0, cli.stderr)
+        records = json.loads(cli.stdout)
+        self.assertGreaterEqual(len(records), 1)
+        self.assertEqual(records[0]["id"], badge_id)
+        self.assertEqual(records[0]["playbook"], "visual-explainer")
+        self.assertIn("#2B485C", records[0]["before"])
+        self.assertIn("#9E1B14", records[0]["after"])
+        self.assertEqual(records[0]["rule"], rule_text)
 
     @unittest.skipUnless(_has_playwright(), "playwright not installed")
     def test_playwright_e2e_edit_copy_save_and_qa_pass(self) -> None:
