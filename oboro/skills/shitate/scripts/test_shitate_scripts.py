@@ -8,6 +8,7 @@ from __future__ import annotations
 import importlib.util
 import json
 import os
+import re
 import subprocess
 import sys
 import tempfile
@@ -15,9 +16,37 @@ import unittest
 from pathlib import Path
 
 SCRIPTS_DIR = Path(__file__).resolve().parent
+if str(SCRIPTS_DIR) not in sys.path:
+    sys.path.insert(0, str(SCRIPTS_DIR))
+
+import workbench_io  # noqa: E402
+
 QA_SCRIPT = SCRIPTS_DIR / "qa_check.py"
 REFLEXION_SCRIPT = SCRIPTS_DIR / "reflexion.py"
 FIXTURE_HTML = SCRIPTS_DIR / "fixtures" / "visual-explainer-sample.html"
+EXPECTED_LAYER2_TOKENS = (
+    "--surface-page",
+    "--surface-elevated",
+    "--surface-subtle",
+    "--surface-code",
+    "--ink-primary",
+    "--ink-secondary",
+    "--ink-muted",
+    "--ink-inverse",
+    "--accent",
+    "--accent-soft",
+    "--status-positive",
+    "--status-positive-soft",
+    "--status-caution",
+    "--status-caution-soft",
+    "--border-subtle",
+    "--border-strong",
+    "--border-ink",
+    "--radius",
+    "--font-display",
+    "--font-body",
+    "--font-mono",
+)
 
 
 def _has_playwright() -> bool:
@@ -352,6 +381,135 @@ class ReflexionTest(unittest.TestCase):
         )
         self.assertEqual(res.returncode, 0, res.stderr)
         self.assertIn(f"data_dir: {self.home / 'my-shitate'}", res.stdout)
+
+    def test_ingest_preview_outputs_all_layer2_tokens_without_writing(self):
+        code, out, err = self.run_ref("ingest", str(FIXTURE_HTML), "--name", "sample-preview")
+        self.assertEqual(code, 0, err)
+        self.assertEqual(err, "")
+        self.assertFalse((self.data_dir / "themes").exists())
+        self.assertIn("# Theme: `sample-preview`", out)
+        tokens = workbench_io.parse_theme_markdown_tokens(out)
+        for token in EXPECTED_LAYER2_TOKENS:
+            self.assertIn(token, tokens)
+        self.assertEqual(tokens["--surface-page"], "#F8F8F6")
+        self.assertEqual(tokens["--ink-primary"], "#18191B")
+        self.assertEqual(tokens["--accent"], "#2B485C")
+
+    def test_ingest_write_registers_user_theme_loadable_by_workbench_io(self):
+        code, out, err = self.run_ref(
+            "ingest", str(FIXTURE_HTML), "--name", "sample-saved", "--write", "--json"
+        )
+        self.assertEqual(code, 0, err)
+        payload = json.loads(out)
+        self.assertTrue(payload["written"])
+        expected_path = self.data_dir / "themes" / "sample-saved.md"
+        self.assertEqual(Path(payload["output_path"]), expected_path)
+        self.assertTrue(expected_path.is_file())
+        self.assertEqual(payload["missing_tokens"], [])
+        self.assertEqual(payload["excluded_external_urls"], [])
+
+        code, themes_out, err = self.run_ref("themes", "--json")
+        self.assertEqual(code, 0, err)
+        sources = {t["name"]: t["source"] for t in json.loads(themes_out)}
+        self.assertEqual(sources["sample-saved"], "user")
+
+        presets = {p.name: p for p in workbench_io.load_theme_presets(self.data_dir)}
+        self.assertEqual(presets["sample-saved"].source, "user")
+        fixture_root = workbench_io.parse_root_tokens(FIXTURE_HTML.read_text(encoding="utf-8"))
+        for token in EXPECTED_LAYER2_TOKENS:
+            self.assertEqual(presets["sample-saved"].tokens[token], fixture_root[token])
+
+    def test_ingest_warns_low_contrast_and_strips_external_urls(self):
+        html = """<!DOCTYPE html>
+<html lang="ja">
+<head>
+  <meta charset="UTF-8">
+  <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter">
+  <style>
+    @import url("https://cdn.example.com/extra.css");
+    :root {
+      --surface-page: #FFFFFF;
+      --ink-primary: #CCCCCC;
+      --font-body: url(https://fonts.example.com/body.woff2), "Hiragino Sans", sans-serif;
+    }
+  </style>
+</head>
+<body><p>text</p></body>
+</html>
+"""
+        src = self.tmp / "low-contrast.html"
+        src.write_text(html, encoding="utf-8")
+
+        code, out, err = self.run_ref("ingest", str(src), "--name", "warn-theme", "--json")
+        self.assertEqual(code, 0, err)
+        data = json.loads(out)
+        self.assertTrue(data["contrast_warnings"])
+        self.assertEqual(data["contrast"][0]["ratio"], 1.61)
+        self.assertFalse(data["contrast"][0]["aa_pass"])
+        self.assertIn("https://fonts.googleapis.com/css2?family=Inter", data["excluded_external_urls"])
+        self.assertIn("https://cdn.example.com/extra.css", data["excluded_external_urls"])
+        self.assertIn("https://fonts.example.com/body.woff2", data["excluded_external_urls"])
+
+        css_match = re.search(r"```css\s*\n(.*?)```", data["markdown"], re.S)
+        self.assertIsNotNone(css_match)
+        css_block = css_match.group(1)
+        self.assertNotIn("https://", css_block)
+        self.assertNotIn("http://", css_block)
+        self.assertEqual(data["tokens"]["--font-body"], '"Hiragino Sans", sans-serif')
+
+        code, md_out, stderr_out = self.run_ref("ingest", str(src), "--name", "warn-theme")
+        self.assertEqual(code, 0)
+        self.assertIn("コントラスト比不足", stderr_out)
+        self.assertIn("外部リソースを除外しました", stderr_out)
+        md_css = re.search(r"```css\s*\n(.*?)```", md_out, re.S)
+        self.assertIsNotNone(md_css)
+        self.assertNotIn("https://", md_css.group(1))
+
+    def test_ingest_plain_html_extracts_body_fallback_and_reports_missing_tokens(self):
+        html = """<!DOCTYPE html>
+<html lang="ja">
+<head>
+  <meta charset="UTF-8">
+  <style>
+    @media print {
+      body { background: #000000; color: #FFFFFF; }
+    }
+    body {
+      background-color: #FAF9F5;
+      color: #222222;
+      font-family: Georgia, "Hiragino Mincho ProN", serif;
+    }
+    a { color: #1D4ED8; }
+  </style>
+</head>
+<body><p>plain page</p></body>
+</html>
+"""
+        src = self.tmp / "plain.html"
+        src.write_text(html, encoding="utf-8")
+
+        code, out, err = self.run_ref("ingest", str(src), "--name", "plain-theme", "--json")
+        self.assertEqual(code, 0, err)
+        data = json.loads(out)
+        self.assertEqual(data["tokens"]["--surface-page"], "#FAF9F5")
+        self.assertEqual(data["tokens"]["--ink-primary"], "#222222")
+        self.assertEqual(data["tokens"]["--font-body"], 'Georgia, "Hiragino Mincho ProN", serif')
+        self.assertIn("--accent", data["missing_tokens"])
+        self.assertIn("--surface-elevated", data["missing_tokens"])
+        self.assertIn("--font-mono", data["missing_tokens"])
+        self.assertEqual(len(data["missing_tokens"]), len(EXPECTED_LAYER2_TOKENS) - 3)
+        self.assertIn("#1D4ED8", data["detected_colors"])
+
+    def test_ingest_rejects_invalid_name_and_missing_file(self):
+        code, _, err = self.run_ref("ingest", str(FIXTURE_HTML), "--name", "../evil", "--write")
+        self.assertEqual(code, 1)
+        self.assertIn("テーマ名", err)
+        self.assertFalse((self.data_dir / "evil.md").exists())
+
+        missing = self.tmp / "does-not-exist.html"
+        code, _, err = self.run_ref("ingest", str(missing), "--name", "valid-name")
+        self.assertEqual(code, 1)
+        self.assertIn("見つかりません", err)
 
 
 if __name__ == "__main__":
