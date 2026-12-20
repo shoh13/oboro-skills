@@ -36,6 +36,7 @@ ALLOWED = {
     },
     "destination": {"adr_dir": "str"},
     "kataribe": {"char_sources": "str", "output_dir": "str"},
+    "shitate": {"data_dir": "str"},
 }
 
 # 値をパスとして読み、~ を展開するキー。テンプレートのキー（m、d など）は含めない。
@@ -47,6 +48,7 @@ PATH_KEYS = {
     ("destination", "adr_dir"),
     ("kataribe", "char_sources"),
     ("kataribe", "output_dir"),
+    ("shitate", "data_dir"),
 }
 
 

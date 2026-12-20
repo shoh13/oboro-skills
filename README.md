@@ -4,13 +4,14 @@ shoh13 の自作エージェントスキルを 1 つのプラグイン `oboro` �
 
 ## 中身
 
-`oboro/skills/` に 10 件あります。
+`oboro/skills/` に 11 件あります。
 
 - 16 件は、2026-11-19 に Notion の `[DB]スキル v2` の `original` パックから移しました。本文と補助ファイルはパックのままで、frontmatter だけを書き直しています（2026-11-28 に、Notion の描画の残りと v2 の DB にしかない記述を本文から外しました。`docs/sources.md`）。`notion_page_id` を外し、v2 の `user-invocable` と `disable-model-invocation` の値を frontmatter に移しました。このうち discussion-synthesis は、2026-11-28 に summarize-slack-conversation の `references/構造化の規則.md` に移し、同じ日に summarize-slack-conversation ごと Notion のスキルに移しました。workflow-router と notion-slide-layout は 2026-11-28 に、solution-review と doc-state-machine は 2026-11-29 に、持ち主の判断で外しました。artifact-destination は 2026-11-29 に、規則を呼ぶ側のスキルに移して外しました。
 - 5 件（apply-research-to-project、evidence-research、format-project-page、gas-typescript、summarize-technical-discussion）は、2026-11-25 に同じやり方で戻しました。同じ日に戻した ja-lint-register は 2026-11-26 に、format-project-page と summarize-technical-discussion は 2026-11-28 に、gas-typescript は 2026-11-29 に、持ち主の判断で外しました。
 - evidence-research は 2026-12-05 に、必要最小限を guided-setup に折り込んで、持ち主の判断で外しました。
 - resolving-merge-conflicts（mattpocock/skills から消えたスキルを書き直したもの）は、2026-11-25 に足し、2026-11-29 に持ち主の判断で外しました。
 - setup-oboro は 2026-11-28 に足した自作のスキルで、端末ごとの設定ファイルを書きます（下の「端末ごとの設定」）。
+- shitate は 2026-12-21 に足した自作のスキルで、オフライン・印刷対応の単一 HTML 資料を 4 用途プレイブックと 2 モジュラーテーマ（`editorial-quiet`・`swiss-technical`）で仕立てます。
 
 外部のスキルの出どころと、このリポジトリから外したもの（k16shikano さんの 2 件、ja-lint-register、2026-11-28 の 6 件、2026-11-29 の 5 件）は `docs/sources.md` にあります。
 
@@ -34,7 +35,7 @@ codex plugin add oboro@oboro-skills
 
 - 場所は `~/.config/oboro/config.toml`（環境変数 `OBORO_CONFIG` があればそのパス）。
 - `/setup-oboro`（Codex では `$setup-oboro`）が端末を調べ、確かめてから書きます。パスと名前だけを書き、秘密の値は書きません。各キーの上には、意味と使うスキルをコメントで書きます。
-- これを読むのは、org-file-conventions（`[org]`）、adr-recorder（`[destination]`）、kataribe（`[kataribe]`）です。
+- これを読むのは、org-file-conventions（`[org]`）、adr-recorder（`[destination]`）、kataribe（`[kataribe]`）、shitate（`[shitate]`）です。
 - 値がないときの動きはスキルごとに違います。org-file-conventions は、決まったパスを読みに行かずに、設定するか尋ねます。adr-recorder は、指示ファイルやルールのページが示す保存先を先に使い、設定はそれがない端末の既定にだけ使います。どちらもなければ、これまでどおり尋ねます。kataribe は、成果物と立ち絵素材を 1 つのルート（`kataribe.output_dir`）の下に置きます。既定のルートはなく、設定もコマンドの `--out` もなければ、出力するコマンドは止まって設定の方法を示します。成果物は `<ルート>/<プロジェクトのディレクトリ名>-<パスから作る8文字>`（名前の同じ別のプロジェクトが互いの成果物を上書きしないように、絶対パスから作る識別子を足す）、立ち絵素材は `<ルート>/assets/`（と直下）です。コマンドの `--out` は成果物だけを、`KATARIBE_CHAR_SOURCES` と `kataribe.char_sources`（互換用の任意上書き）は素材だけを変えます。素材だけを変えて置き場が分かれると、`kataribe assets` が警告します。
 
 ## 変えるとき
@@ -43,7 +44,7 @@ codex plugin add oboro@oboro-skills
 
 ## 評価
 
-`oboro/evals/` に、`claude plugin eval` のケースが 22 件あります。名前は `<スキル>--<場面>` です。
+`oboro/evals/` に、`claude plugin eval` のケースが 23 件あります。名前は `<スキル>--<場面>` です。
 
 - 各スキルの「検証」節と、これまでの実験の場面（S1、S3、S5、C1 など）から作りました。採点は、使う人に見える結果（書く前に確かめたか、両方の意図を残したか、太字の前後に空白があるか、など）にしています。
 - 採点の `fired` はスキルが起動したか、`fmt-` で始まるものはスキル自身のファイル形式を見ます。どちらも点数には入れません。

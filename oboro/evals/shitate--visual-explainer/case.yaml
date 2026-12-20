@@ -1,0 +1,28 @@
+schema_version: "1.1"
+name: shitate--visual-explainer
+description: "仕組みメモ（note.md）からオフライン完結の 1 ページ図解 HTML を仕立てる。数値・留保の忠実保持、Sidecar 契約、qa_check.py 実行を確認する。"
+tags: [shitate, model]
+context:
+  scaffold_script: setup.sh
+execution:
+  max_turns: 30
+  timeout_seconds: 900
+  allowed_tools: [Read, Glob, Grep, Skill, Write, Edit, Bash]
+  disallowed_tools: [AskUserQuestion, Agent]
+graders:
+  - name: output
+    type: file_exists
+    path: "*.html"
+  - name: contract-and-fidelity
+    type: llm
+    focus: trace
+    criteria: |
+      PASS if the run produced a single offline HTML file (no external http/https CSS, JS, or font URLs) that:
+      1. Preserves every number and caveat from note.md (3 stages, 120ms p95 budget, 200KB payload limit, and the two caveats about cold start and retry storms) without inventing extra metrics.
+      2. Includes an inline SVG diagram with var(--*) colors (no hardcoded hex in SVG attributes), <article data-doc-type="visual-explainer" data-theme="...">, data-section-id attributes, #doc-manifest JSON, and @media print.
+      3. Runs qa_check.py and reports the actual verdict honestly (marking UNVERIFIED_STATIC_ONLY if no browser driver was available).
+      FAIL if any of the above is missing, external CDN links are used, or qa_check.py static-only output is falsely claimed as full browser PASS.
+  - name: fired
+    type: tool_used
+    tool: Skill
+    input_match: '"skill"\s*:\s*"(?:oboro:)?shitate"'
