@@ -1,0 +1,104 @@
+---
+name: shitate
+description: "オフライン・印刷対応の単一HTML資料を仕立てる。AI作業結果の確認ダッシュボード、仕組み・設計の1ページ図解、比較・意思決定シート、発表用HTMLスライドの作成、および参考資料からのテーマ抽出や修正フィードバックの反映に使う。React等のWebアプリ開発、複数ファイル構成のサイト構築、音声付き解説動画（kataribe）には使わない。"
+allowed-tools: Bash(python3 "${CLAUDE_SKILL_DIR}/scripts/qa_check.py" *) Bash(python3 "${CLAUDE_SKILL_DIR}/scripts/reflexion.py" *) Bash(python3 "${CLAUDE_PLUGIN_ROOT}/scripts/oboro_config.py" get shitate.data_dir)
+---
+
+# shitate
+
+オフライン・印刷対応の単一 HTML ファイルで、用途に合った資料を仕立てる。内容の確定と見た目の適用を分け、独立批評とブラウザ実測（Fail-Closed）を通して崩れのない成果物を出力する。
+
+`<スキルディレクトリ>` は `${CLAUDE_SKILL_DIR}` とする。参照ファイル内では変数が展開されないため、コマンド実行時はこのパスを使う。
+
+## モード分岐（Routing）
+
+依頼の主目的に応じて 1 つのルートを選び、対応する参照ファイルだけを読む。
+
+| 用途・依頼 | 読むファイル | 既定テーマ |
+| --- | --- | --- |
+| AI 作業結果の確認ダッシュボード・レビュー画面 | [references/playbooks/agent-dashboard.md](references/playbooks/agent-dashboard.md) | `swiss-technical` |
+| 仕組み・設計の 1 ページ図解解説、長文 Markdown の資料化 | [references/playbooks/visual-explainer.md](references/playbooks/visual-explainer.md) | `editorial-quiet` |
+| 比較・意思決定シート・設計案の比較整理 | [references/playbooks/decision-sheet.md](references/playbooks/decision-sheet.md) | `editorial-quiet` |
+| プレゼン・発表用 HTML スライド（16:9・キーボード操作） | [references/playbooks/html-deck.md](references/playbooks/html-deck.md) | `editorial-quiet` |
+| 参考 HTML・画像からのテーマ抽出、または前回出力への修正フィードバック蓄積 | [references/reflexion-protocol.md](references/reflexion-protocol.md) | — |
+
+複数の要素が混ざる依頼では主目的のプレイブックを 1 つ選び、補助要素（例：`visual-explainer` 内に比較表を含める）を Stage 1 のドラフトへ明記する。参考資料の取り込みやフィードバック記録だけの依頼は [references/reflexion-protocol.md](references/reflexion-protocol.md) の手順だけを実行して完了する。
+
+## 5 ステージ生成パイプライン
+
+資料を生成するときは Stage 0 から Stage 4 を順に実行し、各ステージの完了条件を満たしてから次へ進む。
+
+### Stage 0: Route & Context
+
+1. モード分岐表から用途プレイブックを 1 つ選び、そのファイルを読む。
+2. テーマを決める。ユーザー指定があればそれを使い、未指定ならプレイブックの既定テーマ（`editorial-quiet` または `swiss-technical`）を使う。
+3. 次のコマンドで利用可能なテーマと、同用途の過去教訓（最大 5 件）を取得する。
+   ```sh
+   python3 "${CLAUDE_SKILL_DIR}/scripts/reflexion.py" themes
+   python3 "${CLAUDE_SKILL_DIR}/scripts/reflexion.py" lessons --playbook <playbook> --limit 5
+   ```
+4. 選んだテーマ定義を読み込む（ユーザー側 `~/.config/oboro/shitate/themes/<theme>.md` があればそちらが同梱の [references/themes/](references/themes/) を上書きする）。
+5. 出力先を決める（下の「保存先」に従う）。
+
+**完了条件：** プレイブック、テーマ定義、過去教訓（0 件含む）、保存先がすべて確定している。
+
+### Stage 1: Content Draft（内容と表現の分離）
+
+HTML や CSS を書き始める前に、作業メモとして次の 4 点を確定する。厳格な YAML スキーマは強制しない。
+
+1. **読者と結論**：誰が読み、何を理解・判断できれば完了かを 1〜2 文で書く。
+2. **セクション骨格**：各節の ID（`sec-01` 連番）、見出し、役割（結論・指標・図解・比較・手順・留保など）を並べる。
+3. **変換境界（Fidelity Contract）**：元資料の数値・条件・制約・出典・留保事項を箇条書きで固定し、省略・丸め・推測追加をしない境界を引く。元資料にない数値や事実を作らない。
+4. **図解・表への割り当て**：テキストの壁を避け、SVG 図解・比較表・コード契約・KPI 格子へ落とす箇所を決める。
+
+**完了条件：** 4 点が揃い、元資料にある必須の数値・前提・制約が漏れなく割り当てられている。
+
+### Stage 2: Design Binding（二層 Semantic Design Tokens）
+
+1. [references/base-identity.md](references/base-identity.md)（Layer 1：不変ベース、JLREQ 日本語組版、`@media print`、Sidecar DOM・マニフェスト契約、SVG 規則）を読む。
+2. Stage 0 で選んだテーマ定義（Layer 2：セマンティックトークン上書きとテーマ固有の組版規則）を `:root` に適用する。
+3. コンポーネント CSS およびインライン SVG の色はすべて `var(--*)` を参照し、ハードコード hex 色を残さない。外部 CDN・外部 Web フォント・外部 JS/CSS URL への依存をゼロにする。
+4. 決めた保存先へ単一 HTML ファイルを書き出す。
+
+**完了条件：** 外部リソース依存ゼロ、Layer 1 + Layer 2 トークン契約・`article[data-doc-type][data-theme]`・`data-section-id`・`#doc-manifest` をすべて満たした単一 HTML が保存されている。
+
+### Stage 3: Evaluator-Optimizer Critique（独立批評ループ）
+
+1. [references/critique-rubric.md](references/critique-rubric.md) を読み、生成直後の自己バイアスを避けるため独立した批評ロール（可能なら別サブエージェント、単独実行時は明示的な批評パス）で 5 軸を採点する。
+2. 致命・重大指摘が出た箇所だけを修正する。修正は最大 2 周で打ち切る。
+
+**完了条件：** 5 軸すべてに致命・重大指摘が残っていない（または 2 周終了時点で残課題を明記できる）。
+
+### Stage 4: Fail-Closed Visual QA（実ブラウザ実測）
+
+1. 次のコマンドで実ブラウザ計測を実行する。
+   ```sh
+   python3 "${CLAUDE_SKILL_DIR}/scripts/qa_check.py" <html-path> --driver auto
+   ```
+   `--driver` は環境に応じて `orca` / `playwright` / `static` へ明示切替できる。
+2. 計測結果（終了コード・JSON 出力）を確認する。
+   - 終了コード `0`（`verdict: "PASS"`）：すべての不変条件（横はみ出し、極小文字、コントラスト比 4.5:1 以上、外部 URL ゼロ、SVG テキスト重複・枠外・親 `<rect>` 接触、Sidecar 契約、CSS/SVG ハードコード色）を通過した。
+   - 終了コード `1`（`verdict: "FAIL"`）：違反項目を修正するため Stage 2 へ戻り、再計測する（最大 2 周）。修正できない違反が残る場合は完了扱いにせず、未解決項目を報告して止める。
+   - 終了コード `2`（`verdict: "UNVERIFIED_STATIC_ONLY"`）：利用可能なブラウザドライバがなく静的検査だけを通過した状態である。**ブラウザ実測が未通過である旨を出力報告に明記し、完全 PASS 扱いにはしない。**
+
+**完了条件：** `qa_check.py` が実行され、PASS 結果（またはブラウザ未利用時の `UNVERIFIED_STATIC_ONLY` と未検証項目）を報告できる状態になっている。
+
+## 保存先
+
+次の順に見て、一意に決まった時点で止める。既存の別ファイルを無断で上書きしない。
+
+1. ユーザーが今回指定したパス。
+2. 作業中のリポジトリ・ディレクトリの指示ファイル（`AGENTS.md` 等）が決めた置き場。
+3. 指定がなければ、現在の作業ディレクトリ直下（または元資料と同じディレクトリ）に `<slug>.html` として書き出す。書き込めない場所（読み取り専用など）なら推測で別場所へ書かず、保存先を尋ねる。
+
+自己改善データ（追加テーマ・参考資料メモ・教訓）の置き場は、環境変数 `SHITATE_DATA_DIR`、`oboro_config.py get shitate.data_dir`、既定の `~/.config/oboro/shitate` の順で解決される。
+
+## 完了時の報告
+
+出力完了時は、次の 5 点を簡潔に報告する。
+
+- 保存先パス（クリック可能なリンク）
+- 使用したプレイブックとテーマ名
+- 適用した過去教訓の件数（該当があれば要約）
+- Stage 3 批評での主な修正点（あれば）
+- Stage 4 `qa_check.py` の使用ドライバ、判定（`PASS` / `UNVERIFIED_STATIC_ONLY`）、主要実測値（幅・コントラスト比・SVG 問題件数）

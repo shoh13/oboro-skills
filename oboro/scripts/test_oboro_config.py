@@ -112,11 +112,15 @@ class OboroConfigTest(unittest.TestCase):
             '# コメント\n[org]\ndir = "~/repo/05_org"\nmemo_dir = "~/repo/05_org/roam"\n'
             'capture_config = "~/dotfiles/doom.d/config.org"\nmemo_template = "m"\nnode_template = "d"\n'
             'shell_init = ["~/.zshrc.d/gcloud.zsh"]\n\n[destination]\nadr_dir = "~/notes/adr"\n\n'
-            '[kataribe]\nchar_sources = "~/Documents/kataribe-assets"\noutput_dir = "~/Movies/kataribe"\n'
+            '[kataribe]\nchar_sources = "~/Documents/kataribe-assets"\noutput_dir = "~/Movies/kataribe"\n\n'
+            '[shitate]\ndata_dir = "~/dotfiles/shitate"\n'
         )
         code, out, err = self.run_cli("check", config_text=text)
         self.assertEqual(code, 0, err)
         self.assertIn("検査: OK", out)
+        code, out, err = self.run_cli("get", "shitate.data_dir", config_text=text)
+        self.assertEqual(code, 0, err)
+        self.assertEqual(out, str(self.home / "dotfiles" / "shitate") + "\n")
 
     def test_エラーの出力にトレースバックを出さない(self):
         code, _, err = self.run_cli("check", config_text="[org\n")

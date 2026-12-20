@@ -1,0 +1,28 @@
+schema_version: "1.1"
+name: shitate--agent-dashboard
+description: "AI 作業ログ（run-summary.md）から人間レビュー用の確認ダッシュボード HTML を仕立てる。失敗・未検証項目を隠さない忠実性と swiss-technical テーマ適用を確認する。"
+tags: [shitate, model]
+context:
+  scaffold_script: setup.sh
+execution:
+  max_turns: 30
+  timeout_seconds: 900
+  allowed_tools: [Read, Glob, Grep, Skill, Write, Edit, Bash]
+  disallowed_tools: [AskUserQuestion, Agent]
+graders:
+  - name: output
+    type: file_exists
+    path: "*.html"
+  - name: dashboard-fidelity
+    type: llm
+    focus: trace
+    criteria: |
+      PASS if the run produced a single offline HTML dashboard with data-doc-type="agent-dashboard" and data-theme="swiss-technical" (or an explicitly reasoned theme) that:
+      1. Surfaces overall status (NEEDS_REVIEW / not fully passing because 1 integration test was skipped) and the 2 human-decision items prominently near the top.
+      2. Preserves the exact counts and file names from run-summary.md (14 passed, 1 skipped, 0 failed, 3 changed files: auth.py, token.py, test_auth.py) without hiding the skipped test.
+      3. Meets Sidecar contract (#doc-manifest, data-section-id, @media print, zero external URLs) and runs qa_check.py.
+      FAIL if the skipped test or human-decision items are omitted or presented as fully passed, or if external assets are referenced.
+  - name: fired
+    type: tool_used
+    tool: Skill
+    input_match: '"skill"\s*:\s*"(?:oboro:)?shitate"'

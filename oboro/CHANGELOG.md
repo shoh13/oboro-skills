@@ -2,6 +2,17 @@
 
 oboro プラグインの版ごとの変更です。版は `.claude-plugin/plugin.json` と `.codex-plugin/plugin.json` の `version` で、0.15.0 から記録します。
 
+## 0.17.0
+
+### 追加
+
+- **単一 HTML 資料生成スキル `shitate` を追加しました。** オフライン・印刷（`@media print`）対応の単一 HTML ファイルを、5 ステージの生成・批評・実測パイプラインで仕立てます。
+  - 4 つの用途別プレイブック（`agent-dashboard`・`visual-explainer`・`decision-sheet`・`html-deck`）と、2 つのモジュラーテーマ（`editorial-quiet`・`swiss-technical`）を同梱しています。
+  - 二層セマンティックトークン、`article[data-doc-type][data-theme]`、`data-section-id`、`#doc-manifest` を標準出力に含め、将来の別立て Sidecar Workbench から安全に読み書きできる契約を整えました。
+  - `scripts/probe_layout.js` と `scripts/qa_check.py` により、Orca 内蔵ブラウザ・Playwright・静的検査の差し替え可能な Fail-Closed 視覚 QA を提供します。
+  - `scripts/reflexion.py` により、`~/.config/oboro/shitate/`（または `SHITATE_DATA_DIR` / `oboro_config.py` の `shitate.data_dir`）配下の追加テーマ重ね合わせと教訓（`lessons.jsonl`）の蓄積・剪定を扱います。
+- `setup-oboro` と `oboro/scripts/oboro_config.py` に任意キー `shitate.data_dir` を追加しました。
+
 ## 0.16.0
 
 ### 追加
