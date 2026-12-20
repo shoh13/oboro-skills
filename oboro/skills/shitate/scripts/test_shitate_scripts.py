@@ -5,6 +5,7 @@
 
 from __future__ import annotations
 
+import importlib.util
 import json
 import os
 import subprocess
@@ -16,6 +17,23 @@ from pathlib import Path
 SCRIPTS_DIR = Path(__file__).resolve().parent
 QA_SCRIPT = SCRIPTS_DIR / "qa_check.py"
 REFLEXION_SCRIPT = SCRIPTS_DIR / "reflexion.py"
+FIXTURE_HTML = SCRIPTS_DIR / "fixtures" / "visual-explainer-sample.html"
+
+
+def _has_playwright() -> bool:
+    return (
+        importlib.util.find_spec("playwright") is not None
+        and importlib.util.find_spec("playwright.sync_api") is not None
+    )
+
+
+def _run_qa(html_path: Path, *extra_args: str) -> tuple[int, str, str]:
+    res = subprocess.run(
+        [sys.executable, "-I", str(QA_SCRIPT), str(html_path), *extra_args],
+        capture_output=True,
+        text=True,
+    )
+    return res.returncode, res.stdout, res.stderr
 
 VALID_HTML = """<!DOCTYPE html>
 <html lang="ja">
@@ -88,12 +106,7 @@ class QaCheckTest(unittest.TestCase):
     def run_qa(self, html_text: str, *extra_args: str):
         p = self.tmp / "doc.html"
         p.write_text(html_text, encoding="utf-8")
-        res = subprocess.run(
-            [sys.executable, "-I", str(QA_SCRIPT), str(p), *extra_args],
-            capture_output=True,
-            text=True,
-        )
-        return res.returncode, res.stdout, res.stderr
+        return _run_qa(p, *extra_args)
 
     def test_valid_html_static_returns_unverified_code_2(self):
         code, out, err = self.run_qa(VALID_HTML, "--driver", "static", "--json")
@@ -134,6 +147,91 @@ class QaCheckTest(unittest.TestCase):
         data = json.loads(out)
         self.assertFalse(data["static"]["manifestValid"])
         self.assertEqual(data["static"]["duplicateSectionIds"], ["sec-01"])
+
+    def test_fixture_visual_explainer_static_returns_unverified_code_2(self):
+        code, out, err = _run_qa(FIXTURE_HTML, "--driver", "static", "--json")
+        self.assertEqual(code, 2, err)
+        data = json.loads(out)
+        self.assertEqual(data["verdict"], "UNVERIFIED_STATIC_ONLY")
+        self.assertEqual(data["violations"], [])
+        self.assertTrue(data["static"]["hasArticleContract"])
+        self.assertEqual(data["static"]["sectionCount"], 4)
+        self.assertTrue(data["static"]["manifestValid"])
+
+
+@unittest.skipUnless(_has_playwright(), "playwright not installed")
+class PlaywrightQaTest(unittest.TestCase):
+    def setUp(self):
+        self._tmp = tempfile.TemporaryDirectory()
+        self.tmp = Path(self._tmp.name)
+
+    def tearDown(self):
+        self._tmp.cleanup()
+
+    def test_fixture_passes_playwright_desktop_and_mobile(self):
+        shot_dir = self.tmp / "shots"
+        code, out, err = _run_qa(
+            FIXTURE_HTML, "--driver", "playwright", "--screenshot", str(shot_dir), "--json"
+        )
+        self.assertEqual(code, 0, f"{err}\n{out}")
+        data = json.loads(out)
+        self.assertEqual(data["verdict"], "PASS")
+        self.assertEqual(data["driver"], "playwright")
+        self.assertEqual(data["violations"], [])
+        runs = {r["viewportLabel"]: r for r in data["browser"]}
+        self.assertEqual(set(runs), {"desktop-1280", "mobile-390"})
+        self.assertEqual(runs["desktop-1280"]["scrollWidth"], 1280)
+        self.assertEqual(runs["mobile-390"]["scrollWidth"], 390)
+        for run in runs.values():
+            self.assertGreaterEqual(run["bodyContrast"], 4.5)
+            self.assertEqual(run["tinyTextCount"], 0)
+            self.assertEqual(run["svgIssueCount"], 0)
+            shot = Path(run["screenshot"])
+            self.assertTrue(shot.is_file(), f"missing screenshot: {shot}")
+            self.assertGreater(shot.stat().st_size, 0)
+
+    def test_mobile_overflow_fails_playwright(self):
+        mutated = self.tmp / "overflow.html"
+        html = FIXTURE_HTML.read_text(encoding="utf-8").replace(
+            "</article>",
+            '<div style="width:900px;height:10px;">overflow</div></article>',
+            1,
+        )
+        mutated.write_text(html, encoding="utf-8")
+        code, out, err = _run_qa(mutated, "--driver", "playwright", "--json")
+        self.assertEqual(code, 1, f"{err}\n{out}")
+        data = json.loads(out)
+        self.assertEqual(data["verdict"], "FAIL")
+        self.assertTrue(
+            any("[mobile-390]" in v and "オーバーフロー" in v for v in data["violations"]),
+            data["violations"],
+        )
+
+    def test_overlapping_svg_text_fails_playwright(self):
+        mutated = self.tmp / "svg-overlap.html"
+        target = '<text x="42" y="45" fill="var(--ink-primary)" font-size="14" font-weight="700">1. Edge メモリキャッシュ</text>'
+        source = FIXTURE_HTML.read_text(encoding="utf-8")
+        self.assertIn(target, source)
+        html = source.replace(
+            target,
+            target + '<text x="42" y="45" fill="var(--ink-primary)" font-size="14">重複ラベル</text>',
+            1,
+        )
+        mutated.write_text(html, encoding="utf-8")
+        code, out, err = _run_qa(mutated, "--driver", "playwright", "--json")
+        self.assertEqual(code, 1, f"{err}\n{out}")
+        data = json.loads(out)
+        self.assertEqual(data["verdict"], "FAIL")
+        for run in data["browser"]:
+            self.assertGreater(run["svgIssueCount"], 0)
+            self.assertTrue(
+                any(issue.get("issue") == "text-overlap" for issue in run["svgIssues"]),
+                run["svgIssues"],
+            )
+        self.assertTrue(
+            any("SVGレイアウト違反" in v for v in data["violations"]),
+            data["violations"],
+        )
 
 
 class ReflexionTest(unittest.TestCase):

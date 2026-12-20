@@ -1,0 +1,647 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>読取キャッシュパイプライン構成図解</title>
+  <style>
+    :root {
+      --container-max: 68rem;
+      --rail-width: 15.25rem;
+      --measure-prose: 42rem;
+      --gutter-page: clamp(1.25rem, 4vw, 3.25rem);
+      --gutter-grid: clamp(1.5rem, 4vw, 3.25rem);
+
+      --space-2xs: 0.25rem;
+      --space-xs: 0.5rem;
+      --space-sm: 0.875rem;
+      --space-md: 1.5rem;
+      --space-lg: 2.5rem;
+      --space-xl: 4rem;
+      --space-section: clamp(2.6rem, 5vw, 4.25rem);
+
+      --text-xs: 0.75rem;
+      --text-sm: 0.875rem;
+      --text-base: 1rem;
+      --text-md: 1.0625rem;
+      --text-lg: 1.25rem;
+      --text-xl: clamp(1.625rem, 3vw, 2.3rem);
+      --text-kpi: clamp(1.85rem, 3vw, 2.45rem);
+
+      --leading-tight: 1.34;
+      --leading-snug: 1.55;
+      --leading-body: 1.84;
+      --tracking-label: 0.08em;
+      --tracking-display: -0.012em;
+
+      --surface-page: #F8F8F6;
+      --surface-elevated: #FFFFFF;
+      --surface-subtle: #F0F0EB;
+      --surface-code: #F4F4F0;
+
+      --ink-primary: #18191B;
+      --ink-secondary: #383B40;
+      --ink-muted: #565A60;
+      --ink-inverse: #FFFFFF;
+
+      --accent: #2B485C;
+      --accent-soft: #EBF0F3;
+
+      --status-positive: #24533E;
+      --status-positive-soft: #ECF3EF;
+      --status-caution: #783F28;
+      --status-caution-soft: #F6EFEA;
+
+      --border-subtle: #DFDFD8;
+      --border-strong: #B4B6B0;
+      --border-ink: #18191B;
+      --radius: 2px;
+
+      --font-display: "Hiragino Mincho ProN", "Yu Mincho", "YuMincho", "BIZ UDPMincho", "Noto Serif JP", Georgia, "Times New Roman", serif;
+      --font-body: "Hiragino Sans", "Hiragino Kaku Gothic ProN", "BIZ UDPGothic", "Yu Gothic Medium", "Yu Gothic", -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+      --font-mono: "SF Mono", "Menlo", "Monaco", "Consolas", "BIZ UDGothic", ui-monospace, monospace;
+    }
+
+    *, *::before, *::after { box-sizing: border-box; }
+
+    html, body {
+      margin: 0;
+      padding: 0;
+      background: var(--surface-page);
+      color: var(--ink-primary);
+      font-family: var(--font-body);
+      font-size: var(--text-base);
+      line-height: var(--leading-body);
+      line-break: strict;
+      word-break: normal;
+      overflow-wrap: anywhere;
+      hanging-punctuation: allow-end;
+      font-feature-settings: "palt" 0;
+    }
+
+    .doc-shell {
+      max-width: var(--container-max);
+      margin: 0 auto;
+      padding: var(--space-lg) var(--gutter-page) var(--space-xl);
+      border-top: 2px solid var(--border-ink);
+    }
+
+    .masthead {
+      padding-bottom: var(--space-md);
+      border-bottom: 1px solid var(--border-subtle);
+    }
+
+    .eyebrow {
+      margin: 0 0 var(--space-xs);
+      font-family: var(--font-mono);
+      font-size: var(--text-xs);
+      letter-spacing: var(--tracking-label);
+      text-transform: uppercase;
+      color: var(--accent);
+      font-weight: 600;
+    }
+
+    h1, h2, h3 {
+      font-family: var(--font-display);
+      font-feature-settings: "palt" 1;
+      text-wrap: balance;
+      letter-spacing: var(--tracking-display);
+      line-height: var(--leading-tight);
+      color: var(--ink-primary);
+      margin: 0;
+    }
+
+    h1 {
+      font-size: var(--text-xl);
+      font-weight: 700;
+      margin-bottom: var(--space-sm);
+    }
+
+    .lead {
+      max-width: var(--measure-prose);
+      margin: 0 0 var(--space-md);
+      color: var(--ink-secondary);
+      font-size: var(--text-md);
+      line-height: var(--leading-snug);
+    }
+
+    .meta-strip {
+      display: flex;
+      flex-wrap: wrap;
+      gap: var(--space-sm) var(--space-md);
+      font-family: var(--font-mono);
+      font-size: var(--text-xs);
+      color: var(--ink-muted);
+      font-variant-numeric: tabular-nums;
+    }
+
+    .toc {
+      display: flex;
+      flex-wrap: wrap;
+      gap: var(--space-xs) var(--space-md);
+      padding: var(--space-sm) 0;
+      border-bottom: 1px solid var(--border-subtle);
+      font-size: var(--text-sm);
+    }
+
+    .toc a {
+      color: var(--ink-secondary);
+      text-decoration: none;
+      font-variant-numeric: tabular-nums;
+    }
+
+    .toc a:hover {
+      color: var(--accent);
+      text-decoration: underline;
+    }
+
+    .doc-section {
+      padding: var(--space-section) 0 0;
+      margin-top: var(--space-lg);
+      border-top: 1px solid var(--border-subtle);
+    }
+
+    .doc-section:first-of-type {
+      margin-top: var(--space-md);
+      border-top: none;
+      padding-top: var(--space-sm);
+    }
+
+    .section-layout {
+      display: grid;
+      grid-template-columns: var(--rail-width) minmax(0, 1fr);
+      gap: var(--gutter-grid);
+      align-items: start;
+    }
+
+    .section-layout--wide {
+      display: block;
+    }
+
+    .section-rail {
+      position: static;
+    }
+
+    .section-num {
+      display: block;
+      font-family: var(--font-mono);
+      font-size: var(--text-xs);
+      letter-spacing: var(--tracking-label);
+      color: var(--ink-muted);
+      font-variant-numeric: tabular-nums;
+      margin-bottom: var(--space-2xs);
+    }
+
+    .section-rail h2,
+    .section-head-wide h2 {
+      font-size: var(--text-lg);
+      margin-bottom: var(--space-2xs);
+    }
+
+    .section-sub {
+      margin: 0;
+      font-family: var(--font-mono);
+      font-size: var(--text-xs);
+      color: var(--ink-muted);
+      letter-spacing: var(--tracking-label);
+      text-transform: uppercase;
+    }
+
+    .section-body {
+      max-width: var(--measure-prose);
+    }
+
+    .section-body p {
+      margin: 0 0 var(--space-sm);
+      color: var(--ink-secondary);
+    }
+
+    .conclusion-box {
+      background: var(--surface-elevated);
+      border: 1px solid var(--border-subtle);
+      border-left: 3px solid var(--accent);
+      border-radius: var(--radius);
+      padding: var(--space-md);
+      margin-bottom: var(--space-md);
+    }
+
+    .conclusion-box p {
+      margin: 0;
+      color: var(--ink-primary);
+    }
+
+    .kpi-grid {
+      display: grid;
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+      gap: 1px;
+      background: var(--border-subtle);
+      border: 1px solid var(--border-subtle);
+      border-radius: var(--radius);
+      overflow: hidden;
+    }
+
+    .kpi-cell {
+      background: var(--surface-elevated);
+      padding: var(--space-md);
+      break-inside: avoid;
+    }
+
+    .kpi-label {
+      display: block;
+      font-family: var(--font-mono);
+      font-size: var(--text-xs);
+      color: var(--ink-muted);
+      letter-spacing: var(--tracking-label);
+      margin-bottom: var(--space-xs);
+    }
+
+    .kpi-value {
+      display: block;
+      font-family: var(--font-display);
+      font-size: var(--text-kpi);
+      font-variant-numeric: tabular-nums;
+      line-height: 1.2;
+      color: var(--ink-primary);
+      margin-bottom: var(--space-xs);
+    }
+
+    .kpi-note {
+      margin: 0;
+      font-size: var(--text-sm);
+      color: var(--ink-muted);
+    }
+
+    .diagram-frame {
+      margin-top: var(--space-md);
+      background: var(--surface-elevated);
+      border: 1px solid var(--border-subtle);
+      border-radius: var(--radius);
+      padding: var(--space-md);
+      break-inside: avoid;
+    }
+
+    .diagram-frame svg {
+      display: block;
+      width: 100%;
+      height: auto;
+    }
+
+    .ledger-list {
+      margin: var(--space-md) 0 0;
+      padding: 0;
+      list-style: none;
+      display: grid;
+      gap: var(--space-xs);
+    }
+
+    .ledger-list li {
+      background: var(--surface-subtle);
+      border: 1px solid var(--border-subtle);
+      border-radius: var(--radius);
+      padding: var(--space-sm) var(--space-md);
+      font-size: var(--text-sm);
+      color: var(--ink-secondary);
+      break-inside: avoid;
+    }
+
+    .ledger-list strong {
+      color: var(--ink-primary);
+    }
+
+    .compare-table {
+      width: 100%;
+      border-collapse: collapse;
+      margin-top: var(--space-md);
+      background: var(--surface-elevated);
+      border: 1px solid var(--border-subtle);
+      font-size: var(--text-sm);
+    }
+
+    .compare-table th,
+    .compare-table td {
+      padding: var(--space-sm);
+      border-bottom: 1px solid var(--border-subtle);
+      text-align: left;
+      vertical-align: top;
+      font-variant-numeric: tabular-nums;
+    }
+
+    .compare-table th {
+      background: var(--surface-subtle);
+      color: var(--ink-primary);
+      font-weight: 600;
+    }
+
+    .compare-table th:first-child,
+    .compare-table td:first-child {
+      width: 22%;
+      color: var(--ink-primary);
+      font-weight: 600;
+    }
+
+    .compare-table td.is-primary,
+    .compare-table th.is-primary {
+      background: var(--accent-soft);
+      border-left: 2px solid var(--accent);
+    }
+
+    .caution-list {
+      display: grid;
+      gap: var(--space-sm);
+    }
+
+    .caution-item {
+      background: var(--status-caution-soft);
+      border: 1px solid var(--border-subtle);
+      border-left: 3px solid var(--status-caution);
+      border-radius: var(--radius);
+      padding: var(--space-md);
+      break-inside: avoid;
+    }
+
+    .caution-tag {
+      display: inline-block;
+      font-family: var(--font-mono);
+      font-size: var(--text-xs);
+      color: var(--status-caution);
+      font-weight: 700;
+      letter-spacing: var(--tracking-label);
+      margin-bottom: var(--space-2xs);
+    }
+
+    .caution-item p {
+      margin: 0;
+      font-size: var(--text-sm);
+      color: var(--ink-primary);
+    }
+
+    @media screen and (max-width: 900px) {
+      .section-layout {
+        grid-template-columns: 1fr;
+        gap: var(--space-sm);
+      }
+      .section-body {
+        max-width: none;
+      }
+    }
+
+    @media screen and (max-width: 680px) {
+      .kpi-grid {
+        grid-template-columns: 1fr;
+      }
+      .compare-table thead {
+        display: none;
+      }
+      .compare-table,
+      .compare-table tbody,
+      .compare-table tr,
+      .compare-table td {
+        display: block;
+        width: 100%;
+      }
+      .compare-table tr {
+        border-bottom: 2px solid var(--border-strong);
+        padding: var(--space-xs) 0;
+      }
+      .compare-table td {
+        width: 100%;
+        border-bottom: 1px solid var(--border-subtle);
+      }
+      .compare-table td:first-child {
+        width: 100%;
+        background: var(--surface-subtle);
+      }
+      .compare-table td::before {
+        content: attr(data-label);
+        display: block;
+        font-family: var(--font-mono);
+        font-size: var(--text-xs);
+        color: var(--ink-muted);
+        margin-bottom: var(--space-2xs);
+      }
+    }
+
+    @page {
+      size: A4 portrait;
+      margin: 14mm 14mm 16mm;
+    }
+
+    @media print {
+      :root {
+        --surface-page: #FFFFFF;
+        --surface-elevated: #FFFFFF;
+      }
+      .toc {
+        display: none;
+      }
+      .doc-shell {
+        padding: 0;
+        max-width: none;
+      }
+      h2, h3 {
+        break-after: avoid;
+      }
+      .kpi-cell,
+      .diagram-frame,
+      .ledger-list li,
+      .caution-item,
+      .compare-table tr {
+        break-inside: avoid;
+      }
+    }
+  </style>
+</head>
+<body>
+  <article class="doc-shell" data-doc-type="visual-explainer" data-theme="editorial-quiet">
+    <header class="masthead">
+      <p class="eyebrow">VISUAL EXPLAINER · ARCHITECTURE</p>
+      <h1>読取キャッシュパイプラインの 3 段階構成</h1>
+      <p class="lead">API 応答の p95 を 120ms 以内に収めるための 3 層読取経路と、コールドスタートおよび TTL 同時失効についての運用上の留保を整理します。</p>
+      <div class="meta-strip">
+        <span>対象: バックエンド開発チーム</span>
+        <span>作成日: 2026-12-21</span>
+        <span>版数: v1</span>
+        <span>前提: 読取 API 経路のみ</span>
+      </div>
+    </header>
+
+    <nav class="toc" aria-label="目次">
+      <a href="#sec-01">01 結論と制約</a>
+      <a href="#sec-02">02 3 段階フロー図解</a>
+      <a href="#sec-03">03 層ごとの役割比較</a>
+      <a href="#sec-04">04 運用上の留保事項</a>
+    </nav>
+
+    <section class="doc-section" id="sec-01" data-section-id="sec-01">
+      <div class="section-layout">
+        <div class="section-rail">
+          <span class="section-num">01</span>
+          <h2>結論と数値制約</h2>
+          <p class="section-sub">Summary &amp; Budgets</p>
+        </div>
+        <div class="section-body">
+          <div class="conclusion-box">
+            <p>Edge メモリキャッシュ（30 秒）、Redis 共有キャッシュ（10 分）、PostgreSQL リードレプリカの 3 段階で読取要求を吸収し、API p95 応答時間を 120ms 以内に収めます。</p>
+          </div>
+          <div class="kpi-grid">
+            <div class="kpi-cell">
+              <span class="kpi-label">応答予算</span>
+              <span class="kpi-value">120ms</span>
+              <p class="kpi-note">読取 API の p95 目標上限</p>
+            </div>
+            <div class="kpi-cell">
+              <span class="kpi-label">読取段数</span>
+              <span class="kpi-value">3 段階</span>
+              <p class="kpi-note">Edge → Redis → PostgreSQL</p>
+            </div>
+            <div class="kpi-cell">
+              <span class="kpi-label">Edge ペイロード上限</span>
+              <span class="kpi-value">200KB</span>
+              <p class="kpi-note">TTL 30 秒のインメモリ保持条件</p>
+            </div>
+            <div class="kpi-cell">
+              <span class="kpi-label">TTL ジッター幅</span>
+              <span class="kpi-value">±10%</span>
+              <p class="kpi-note">同時失効によるリトライ集中を分散</p>
+            </div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <section class="doc-section" id="sec-02" data-section-id="sec-02">
+      <div class="section-layout--wide">
+        <div class="section-head-wide">
+          <span class="section-num">02</span>
+          <h2>3 段階読取フローと非同期無効化</h2>
+          <p class="section-sub">Pipeline Diagram &amp; Ledger</p>
+        </div>
+        <div class="diagram-frame">
+          <svg viewBox="0 0 760 280" role="img" aria-label="Edge、Redis、PostgreSQLの3段階読取フロー図">
+            <g>
+              <rect x="24" y="20" width="460" height="62" rx="2" fill="var(--surface-elevated)" stroke="var(--border-strong)" stroke-width="1.5" />
+              <text x="42" y="45" fill="var(--ink-primary)" font-size="14" font-weight="700">1. Edge メモリキャッシュ</text>
+              <text x="42" y="67" fill="var(--ink-muted)" font-size="12">TTL 30 秒 · 最大ペイロード 200KB</text>
+            </g>
+            <line x1="254" y1="82" x2="254" y2="108" stroke="var(--accent)" stroke-width="1.5" />
+            <g>
+              <rect x="24" y="108" width="460" height="62" rx="2" fill="var(--surface-elevated)" stroke="var(--accent)" stroke-width="1.5" />
+              <text x="42" y="133" fill="var(--ink-primary)" font-size="14" font-weight="700">2. Redis 共有キャッシュ</text>
+              <text x="42" y="155" fill="var(--ink-muted)" font-size="12">TTL 10 分 · miss 時は DB へフォールバック</text>
+            </g>
+            <line x1="254" y1="170" x2="254" y2="196" stroke="var(--accent)" stroke-width="1.5" />
+            <g>
+              <rect x="24" y="196" width="460" height="62" rx="2" fill="var(--surface-subtle)" stroke="var(--border-strong)" stroke-width="1.5" />
+              <text x="42" y="221" fill="var(--ink-primary)" font-size="14" font-weight="700">3. PostgreSQL リードレプリカ</text>
+              <text x="42" y="243" fill="var(--ink-muted)" font-size="12">更新時は非同期無効化イベントを発行</text>
+            </g>
+            <g>
+              <rect x="524" y="108" width="212" height="150" rx="2" fill="var(--status-caution-soft)" stroke="var(--status-caution)" stroke-width="1.5" />
+              <text x="540" y="136" fill="var(--status-caution)" font-size="13" font-weight="700">非同期無効化とジッター</text>
+              <text x="540" y="164" fill="var(--ink-primary)" font-size="12">・更新後にキャッシュ無効化</text>
+              <text x="540" y="188" fill="var(--ink-primary)" font-size="12">・TTL に ±10% ジッター付与</text>
+              <text x="540" y="212" fill="var(--ink-primary)" font-size="12">・直後 5 分は負荷上昇</text>
+            </g>
+            <line x1="484" y1="227" x2="524" y2="227" stroke="var(--status-caution)" stroke-width="1.5" stroke-dasharray="4 3" />
+          </svg>
+        </div>
+        <ol class="ledger-list">
+          <li><strong>第 1 段 Edge メモリキャッシュ</strong>: TTL 30 秒、最大ペイロード 200KB の範囲で最速応答を返します。</li>
+          <li><strong>第 2 段 Redis 共有キャッシュ</strong>: TTL 10 分でインスタンス間の重複取得を防ぎ、miss 時のみ DB へ進みます。</li>
+          <li><strong>第 3 段 PostgreSQL リードレプリカ</strong>: 最終読取先として応答し、更新時は非同期で無効化します。</li>
+        </ol>
+      </div>
+    </section>
+
+    <section class="doc-section" id="sec-03" data-section-id="sec-03">
+      <div class="section-layout--wide">
+        <div class="section-head-wide">
+          <span class="section-num">03</span>
+          <h2>各層の責務と上限条件</h2>
+          <p class="section-sub">Layer Matrix</p>
+        </div>
+        <table class="compare-table">
+          <thead>
+            <tr>
+              <th>比較軸</th>
+              <th class="is-primary">Edge メモリ</th>
+              <th>Redis 共有</th>
+              <th>PostgreSQL レプリカ</th>
+            </tr>
+          </thead>
+          <tbody>
+            <tr>
+              <td data-label="比較軸">保持期間</td>
+              <td class="is-primary" data-label="Edge メモリ">TTL 30 秒（±10% ジッター）</td>
+              <td data-label="Redis 共有">TTL 10 分（±10% ジッター）</td>
+              <td data-label="PostgreSQL レプリカ">永続データ</td>
+            </tr>
+            <tr>
+              <td data-label="比較軸">サイズ・負荷制約</td>
+              <td class="is-primary" data-label="Edge メモリ">最大 200KB まで格納</td>
+              <td data-label="Redis 共有">miss 時は DB へフォールバック</td>
+              <td data-label="PostgreSQL レプリカ">コールドスタート直後 5 分は負荷増</td>
+            </tr>
+            <tr>
+              <td data-label="比較軸">更新時挙動</td>
+              <td class="is-primary" data-label="Edge メモリ">短期 TTL で自然失効</td>
+              <td data-label="Redis 共有">更新時に非同期無効化</td>
+              <td data-label="PostgreSQL レプリカ">プライマリ更新を複製</td>
+            </tr>
+          </tbody>
+        </table>
+      </div>
+    </section>
+
+    <section class="doc-section" id="sec-04" data-section-id="sec-04">
+      <div class="section-layout">
+        <div class="section-rail">
+          <span class="section-num">04</span>
+          <h2>運用上の留保事項</h2>
+          <p class="section-sub">Caveats &amp; Checks</p>
+        </div>
+        <div class="section-body">
+          <div class="caution-list">
+            <div class="caution-item">
+              <span class="caution-tag">CHECK 01 · COLD START</span>
+              <p>コールドスタート直後の 5 分間はキャッシュヒット率が低下し、PostgreSQL リードレプリカへの負荷が一時的に増えます。</p>
+            </div>
+            <div class="caution-item">
+              <span class="caution-tag">CHECK 02 · RETRY STORM</span>
+              <p>TTL 同時失効によるリトライ集中を避けるため、すべてのキャッシュ層で TTL に ±10% のジッターを設定します。</p>
+            </div>
+          </div>
+        </div>
+      </div>
+    </section>
+  </article>
+
+  <script type="application/json" id="doc-manifest">
+  {
+    "schemaVersion": "1.0",
+    "docType": "visual-explainer",
+    "theme": "editorial-quiet",
+    "title": "読取キャッシュパイプラインの 3 段階構成",
+    "createdAt": "2026-12-21",
+    "revision": "v1",
+    "offlineSelfContained": true,
+    "sections": [
+      { "id": "sec-01", "title": "結論と数値制約" },
+      { "id": "sec-02", "title": "3 段階読取フローと非同期無効化" },
+      { "id": "sec-03", "title": "各層の責務と上限条件" },
+      { "id": "sec-04", "title": "運用上の留保事項" }
+    ],
+    "tokenContract": {
+      "immutableBase": ["--container-max", "--rail-width", "--measure-prose", "--leading-body", "--space-section"],
+      "swappableTheme": [
+        "--surface-page", "--surface-elevated", "--surface-subtle", "--surface-code",
+        "--ink-primary", "--ink-secondary", "--ink-muted", "--ink-inverse",
+        "--accent", "--accent-soft", "--status-positive", "--status-positive-soft",
+        "--status-caution", "--status-caution-soft", "--border-subtle", "--border-strong",
+        "--border-ink", "--radius", "--font-display", "--font-body", "--font-mono"
+      ]
+    }
+  }
+  </script>
+</body>
+</html>
