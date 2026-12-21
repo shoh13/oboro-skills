@@ -2,6 +2,15 @@
 
 oboro プラグインの版ごとの変更です。版は `.claude-plugin/plugin.json` と `.codex-plugin/plugin.json` の `version` で、0.15.0 から記録します。
 
+## 0.19.0
+
+### 追加
+
+- `shitate` の Sidecar Workbench に、編集差分やコメントを `lessons.jsonl` へ手動登録する `POST /api/lesson` エンドポイントと UI フォームを追加しました（`scripts/workbench.py`・`scripts/workbench_ui.html`・`scripts/test_workbench_server.py`）。
+  - `Origin` 検査、JSON 入力検証、`lesson_lock` による直列化、`reflexion.py` と同一のスキーマで保存し、対象の HTML ファイルは書き換えません。
+  - `修正プロンプト` タブの折りたたみカードに `差分から下書き入力` ボタンを置き、`rule` 欄は空のままにして自動登録を防ぎます。登録後は `les-...` の ID をバッジ表示し、30 件を超えた場合は肥大化警告を表示します。
+- `shitate/references/reflexion-protocol.md` のフロー B に Sidecar Workbench からの教訓登録手順を追記しました。
+
 ## 0.18.0
 
 ### 追加
