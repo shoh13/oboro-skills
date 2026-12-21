@@ -2,6 +2,15 @@
 
 oboro プラグインの版ごとの変更です。版は `.claude-plugin/plugin.json` と `.codex-plugin/plugin.json` の `version` で、0.15.0 から記録します。
 
+## 0.17.3
+
+### 追加
+
+- `shitate` の `scripts/reflexion.py` にサブコマンド `ingest <html-path> --name <theme> [--write] [--json]` を追加し、`references/reflexion-protocol.md` のフロー A に手順を追記しました。
+  - `workbench_io.py` の `parse_root_tokens`・`contrast_ratio`・`THEME_NAME_RE` を再利用して Layer 2 の 21 トークンを抽出し、既定ではディスクに書き込まず標準出力にテーマ Markdown（または JSON）を出します。`--write` 指定時だけ `<data_dir>/themes/<name>.md` へ一時ファイル経由で保存します。
+  - `:root` に Layer 2 トークンがない HTML では、最上位の `body`・`html` ルールから `--surface-page`・`--ink-primary`・`--font-body` を抽出し、不足トークンを明示します。
+  - 外部 URL（`url(...)`・`@import`・外部 `<link>`/`<script>`/`<img>`）を `:root` から除外して警告し、WCAG 2.2 AA（`4.5:1`）未満のコントラスト比を警告します。
+
 ## 0.17.2
 
 ### 追加
