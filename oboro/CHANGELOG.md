@@ -2,6 +2,16 @@
 
 oboro プラグインの版ごとの変更です。版は `.claude-plugin/plugin.json` と `.codex-plugin/plugin.json` の `version` で、0.15.0 から記録します。
 
+## 0.17.2
+
+### 追加
+
+- `shitate` に標準ライブラリのみの Sidecar HTML 解析・書き戻しモジュール `scripts/workbench_io.py` と単体・往復 QA 試験 `scripts/test_workbench_io.py` を追加しました。
+  - `@media print` 内にネストした `:root` や CSS コメントを除外し、最上位の `:root` ブロックだけを書き換えます。
+  - `contenteditable`・`spellcheck`・`data-wb-*` 属性および `__wb_ephemeral` / `__wb_*` の一時 `<style>`・`<script>` 要素を除去し、`HTMLParser` で void 要素・自己閉じ SVG・入れ子 `<section>` を保って `data-section-id` の内部を置き換えます。
+  - `reflexion.py` 経由で同梱テーマとユーザー定義・上書きテーマを読み込み、`article[data-theme]` と `#doc-manifest` の `theme` を更新します。
+  - 境界検証（トークン名・値・外部 URL・テーマ名・未知の `section_id`）と同一ディレクトリの一時ファイル経由のアトミック書き込みを備えます。
+
 ## 0.17.1
 
 ### 追加
