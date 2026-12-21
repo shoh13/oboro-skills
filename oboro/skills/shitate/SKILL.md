@@ -75,7 +75,7 @@ HTML や CSS を書き始める前に、作業メモとして次の 4 点を確�
    ```sh
    python3 "${CLAUDE_SKILL_DIR}/scripts/qa_check.py" <html-path> --driver auto
    ```
-   `--driver` は環境に応じて `orca` / `playwright` / `static` へ明示切替できる。
+   `--driver` は環境に応じて `orca` / `playwright` / `static` へ明示切替できる。Playwright 未導入の環境で Chromium 実測する場合は、`uv run --with playwright python3 "${CLAUDE_SKILL_DIR}/scripts/qa_check.py" <html-path> --driver playwright` のように Playwright 同梱の Python で実行する（初回のみ `uv run --with playwright playwright install chromium` が必要）。
 2. 計測結果（終了コード・JSON 出力）を確認する。
    - 終了コード `0`（`verdict: "PASS"`）：すべての不変条件（横はみ出し、極小文字、コントラスト比 4.5:1 以上、外部 URL ゼロ、SVG テキスト重複・枠外・親 `<rect>` 接触、Sidecar 契約、CSS/SVG ハードコード色）を通過した。
    - 終了コード `1`（`verdict: "FAIL"`）：違反項目を修正するため Stage 2 へ戻り、再計測する（最大 2 周）。修正できない違反が残る場合は完了扱いにせず、未解決項目を報告して止める。

@@ -2,6 +2,13 @@
 
 oboro プラグインの版ごとの変更です。版は `.claude-plugin/plugin.json` と `.codex-plugin/plugin.json` の `version` で、0.15.0 から記録します。
 
+## 0.17.1
+
+### 追加
+
+- `shitate` に Playwright 実測用の `visual-explainer` フィクスチャ（`scripts/fixtures/visual-explainer-sample.html`）を追加し、`scripts/test_shitate_scripts.py` にデスクトップ（1280px）・モバイル（390px）の Playwright 結合試験（PASS・横溢れ検知・SVG テキスト重複検知）とフィクスチャの静的検査試験を追加しました。Playwright 未導入の環境では結合試験をスキップします。
+- `shitate/SKILL.md` の Stage 4 に、`uv run --with playwright` で `qa_check.py --driver playwright` を実行する方法を追記しました。
+
 ## 0.17.0
 
 ### 追加
