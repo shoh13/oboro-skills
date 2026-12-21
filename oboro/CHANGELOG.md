@@ -2,6 +2,15 @@
 
 oboro プラグインの版ごとの変更です。版は `.claude-plugin/plugin.json` と `.codex-plugin/plugin.json` の `version` で、0.15.0 から記録します。
 
+## 0.18.0
+
+### 追加
+
+- `shitate` に Phase 2 Sidecar Workbench（`scripts/workbench.py`・`scripts/workbench_ui.html`・`scripts/test_workbench_server.py`）を追加しました。
+  - ループバック専用（`127.0.0.1` / `localhost` / `::1`）の標準ライブラリ HTTP サーバーで、`POST` 要求の `Origin` 検査と入力検証を行い、`workbench_io.write_back` で書き戻します。
+  - 外部リソースを使わない単一ファイル UI に、折りたたみ可能な右インスペクタ（360px）、`1280px` / `390px` 表示幅切替、1 行 WCAG AA コントラスト表示、差分のみの `:root` トークン編集とテーマプリセット（同梱・ユーザー追加・上書き）、`data-section-id` の直接編集と節コメント、修正プロンプト出力とコピー、QA 検査結果バッジを備えました。
+- `shitate/SKILL.md` と `README.md` に Sidecar Workbench の起動方法と概要を追記しました。
+
 ## 0.17.3
 
 ### 追加

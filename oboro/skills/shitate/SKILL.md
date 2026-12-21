@@ -1,7 +1,7 @@
 ---
 name: shitate
 description: "オフライン・印刷対応の単一HTML資料を仕立てる。AI作業結果の確認ダッシュボード、仕組み・設計の1ページ図解、比較・意思決定シート、発表用HTMLスライドの作成、および参考資料からのテーマ抽出や修正フィードバックの反映に使う。React等のWebアプリ開発、複数ファイル構成のサイト構築、音声付き解説動画（kataribe）には使わない。"
-allowed-tools: Bash(python3 "${CLAUDE_SKILL_DIR}/scripts/qa_check.py" *) Bash(python3 "${CLAUDE_SKILL_DIR}/scripts/reflexion.py" *) Bash(python3 "${CLAUDE_PLUGIN_ROOT}/scripts/oboro_config.py" get shitate.data_dir)
+allowed-tools: Bash(python3 "${CLAUDE_SKILL_DIR}/scripts/qa_check.py" *) Bash(python3 "${CLAUDE_SKILL_DIR}/scripts/reflexion.py" *) Bash(python3 "${CLAUDE_SKILL_DIR}/scripts/workbench.py" *) Bash(python3 "${CLAUDE_PLUGIN_ROOT}/scripts/oboro_config.py" get shitate.data_dir)
 ---
 
 # shitate
@@ -82,6 +82,16 @@ HTML や CSS を書き始める前に、作業メモとして次の 4 点を確�
    - 終了コード `2`（`verdict: "UNVERIFIED_STATIC_ONLY"`）：利用可能なブラウザドライバがなく静的検査だけを通過した状態である。**ブラウザ実測が未通過である旨を出力報告に明記し、完全 PASS 扱いにはしない。**
 
 **完了条件：** `qa_check.py` が実行され、PASS 結果（またはブラウザ未利用時の `UNVERIFIED_STATIC_ONLY` と未検証項目）を報告できる状態になっている。
+
+## Sidecar Workbench（任意・GUI 調整）
+
+生成済みの HTML は、ローカルループバック専用の Sidecar Workbench でブラウザから調整できます。
+
+```sh
+python3 "${CLAUDE_SKILL_DIR}/scripts/workbench.py" <html-path> --qa-driver auto
+```
+
+`:root` トークンとテーマ切替（同梱・ユーザー追加テーマ）、`data-section-id` の直接編集、節ごとの修正コメントと修正プロンプト出力、QA 検査を扱い、書き戻し時は編集 UI や一時属性を成果物へ残しません。`--host` はループバック（`127.0.0.1` / `localhost` / `::1`）のみ受け付け、`POST` は同一オリジンだけ許可します。
 
 ## 保存先
 

@@ -1,0 +1,1320 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>shitate Sidecar Workbench</title>
+  <style>
+    :root {
+      --wb-bg: #141518;
+      --wb-surface: #1C1E22;
+      --wb-elevated: #24272D;
+      --wb-canvas: #2B2E35;
+      --wb-border: #32363F;
+      --wb-ink: #F2F3F5;
+      --wb-muted: #9AA0AA;
+      --wb-accent: #4DA3D9;
+      --wb-accent-soft: rgba(77, 163, 217, 0.16);
+      --wb-ok: #3EB489;
+      --wb-warn: #E2A23B;
+      --wb-err: #E05A5A;
+      --wb-mono: "SF Mono", Menlo, Monaco, Consolas, ui-monospace, monospace;
+      --wb-sans: "Hiragino Sans", "BIZ UDPGothic", -apple-system, BlinkMacSystemFont, sans-serif;
+    }
+
+    *, *::before, *::after { box-sizing: border-box; }
+
+    html, body {
+      margin: 0;
+      padding: 0;
+      height: 100%;
+      overflow: hidden;
+      background: var(--wb-bg);
+      color: var(--wb-ink);
+      font-family: var(--wb-sans);
+      font-size: 13px;
+      line-height: 1.45;
+    }
+
+    .wb-app {
+      display: flex;
+      flex-direction: column;
+      height: 100vh;
+    }
+
+    .wb-topbar {
+      height: 46px;
+      flex: 0 0 46px;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 10px;
+      padding: 0 14px;
+      background: var(--wb-surface);
+      border-bottom: 1px solid var(--wb-border);
+    }
+
+    .wb-brand {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      min-width: 0;
+      overflow: hidden;
+    }
+
+    .wb-logo {
+      font-family: var(--wb-mono);
+      font-size: 11px;
+      font-weight: 700;
+      letter-spacing: 0.08em;
+      padding: 3px 7px;
+      border: 1px solid var(--wb-border);
+      background: var(--wb-elevated);
+      color: var(--wb-ink);
+      white-space: nowrap;
+      flex-shrink: 0;
+    }
+
+    .wb-file {
+      font-family: var(--wb-mono);
+      font-size: 12px;
+      color: var(--wb-ink);
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+      min-width: 0;
+    }
+
+    .wb-chip {
+      font-family: var(--wb-mono);
+      font-size: 11px;
+      padding: 2px 7px;
+      border-radius: 2px;
+      background: var(--wb-elevated);
+      border: 1px solid var(--wb-border);
+      color: var(--wb-muted);
+      white-space: nowrap;
+      flex-shrink: 0;
+    }
+
+    .wb-controls {
+      display: flex;
+      align-items: center;
+      gap: 7px;
+      flex-wrap: nowrap;
+      flex-shrink: 0;
+    }
+
+    .seg {
+      display: inline-flex;
+      border: 1px solid var(--wb-border);
+      border-radius: 3px;
+      overflow: hidden;
+      background: var(--wb-bg);
+    }
+
+    .seg button {
+      appearance: none;
+      border: 0;
+      border-right: 1px solid var(--wb-border);
+      background: transparent;
+      color: var(--wb-muted);
+      padding: 5px 9px;
+      font-size: 11.5px;
+      font-family: var(--wb-sans);
+      cursor: pointer;
+      white-space: nowrap;
+    }
+
+    .seg button:last-child { border-right: 0; }
+    .seg button:hover { color: var(--wb-ink); background: var(--wb-elevated); }
+    .seg button[aria-pressed="true"] {
+      background: var(--wb-accent-soft);
+      color: var(--wb-ink);
+      font-weight: 600;
+    }
+
+    .btn {
+      appearance: none;
+      border: 1px solid var(--wb-border);
+      background: var(--wb-elevated);
+      color: var(--wb-ink);
+      padding: 5px 10px;
+      border-radius: 3px;
+      font-size: 12px;
+      font-family: var(--wb-sans);
+      cursor: pointer;
+      white-space: nowrap;
+    }
+
+    .btn:hover { border-color: var(--wb-muted); }
+    .btn[aria-pressed="true"] {
+      border-color: var(--wb-accent);
+      background: var(--wb-accent-soft);
+      color: var(--wb-ink);
+    }
+
+    .btn-primary {
+      background: var(--wb-accent);
+      border-color: var(--wb-accent);
+      color: #0D1117;
+      font-weight: 700;
+    }
+
+    .btn-primary:hover { filter: brightness(1.08); }
+    .btn:disabled { opacity: 0.55; cursor: default; }
+
+    .badge {
+      font-family: var(--wb-mono);
+      font-size: 11px;
+      padding: 3px 7px;
+      border-radius: 2px;
+      border: 1px solid var(--wb-border);
+      font-variant-numeric: tabular-nums;
+      white-space: nowrap;
+    }
+
+    .badge-idle { color: var(--wb-muted); background: var(--wb-elevated); }
+    .badge-ok { color: var(--wb-ok); border-color: rgba(62, 180, 137, 0.45); background: rgba(62, 180, 137, 0.12); }
+    .badge-warn { color: var(--wb-warn); border-color: rgba(226, 162, 59, 0.45); background: rgba(226, 162, 59, 0.12); }
+    .badge-err { color: var(--wb-err); border-color: rgba(224, 90, 90, 0.45); background: rgba(224, 90, 90, 0.12); }
+
+    .wb-main {
+      flex: 1 1 auto;
+      min-height: 0;
+      display: grid;
+      grid-template-columns: minmax(0, 1fr) 360px;
+      grid-template-rows: 1fr;
+    }
+
+    .wb-main.is-collapsed {
+      grid-template-columns: minmax(0, 1fr);
+    }
+
+    .wb-main.is-collapsed .pane-inspector {
+      display: none;
+    }
+
+    .pane-canvas {
+      grid-column: 1;
+      grid-row: 1;
+      background: var(--wb-canvas);
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      min-height: 0;
+      padding: 14px;
+      overflow: auto;
+    }
+
+    .canvas-stage {
+      width: 100%;
+      height: 100%;
+      display: flex;
+      justify-content: center;
+      align-items: stretch;
+    }
+
+    .preview-frame {
+      width: 100%;
+      max-width: 1280px;
+      height: 100%;
+      border: 1px solid var(--wb-border);
+      background: #FFFFFF;
+      border-radius: 2px;
+      transition: max-width 150ms ease;
+    }
+
+    .preview-frame.is-mobile {
+      max-width: 390px;
+      box-shadow: 0 0 0 1px var(--wb-border);
+    }
+
+    .pane-inspector {
+      grid-column: 2;
+      grid-row: 1;
+      background: var(--wb-surface);
+      border-left: 1px solid var(--wb-border);
+      display: flex;
+      flex-direction: column;
+      min-height: 0;
+    }
+
+    .tab-bar {
+      display: grid;
+      grid-template-columns: repeat(3, 1fr);
+      border-bottom: 1px solid var(--wb-border);
+      flex: 0 0 auto;
+    }
+
+    .tab-btn {
+      appearance: none;
+      border: 0;
+      border-bottom: 2px solid transparent;
+      background: transparent;
+      color: var(--wb-muted);
+      padding: 10px 6px;
+      font-size: 12px;
+      font-family: var(--wb-sans);
+      cursor: pointer;
+      white-space: nowrap;
+    }
+
+    .tab-btn:hover { color: var(--wb-ink); }
+    .tab-btn[aria-selected="true"] {
+      color: var(--wb-ink);
+      font-weight: 600;
+      border-bottom-color: var(--wb-accent);
+      background: rgba(255, 255, 255, 0.02);
+    }
+
+    .inspector-body {
+      flex: 1 1 auto;
+      min-height: 0;
+      overflow: hidden;
+    }
+
+    .tab-panel {
+      display: none;
+      flex-direction: column;
+      height: 100%;
+      overflow-y: auto;
+      padding: 12px;
+      gap: 10px;
+    }
+
+    .tab-panel.is-open { display: flex; }
+
+    .panel-title {
+      margin: 0;
+      font-family: var(--wb-mono);
+      font-size: 11px;
+      letter-spacing: 0.06em;
+      text-transform: uppercase;
+      color: var(--wb-muted);
+    }
+
+    .preset-row {
+      display: flex;
+      gap: 6px;
+      flex-wrap: wrap;
+    }
+
+    .preset-btn {
+      display: inline-flex;
+      align-items: center;
+      gap: 5px;
+      padding: 4px 8px;
+      font-size: 11.5px;
+    }
+
+    .source-tag {
+      font-family: var(--wb-mono);
+      font-size: 9.5px;
+      padding: 1px 4px;
+      border-radius: 2px;
+      border: 1px solid var(--wb-border);
+      color: var(--wb-muted);
+      text-transform: uppercase;
+    }
+
+    .source-tag.is-user {
+      color: var(--wb-accent);
+      border-color: rgba(77, 163, 217, 0.5);
+    }
+
+    .source-tag.is-override {
+      color: var(--wb-warn);
+      border-color: rgba(226, 162, 59, 0.5);
+    }
+
+    .contrast-bar {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+      padding: 6px 8px;
+      background: var(--wb-bg);
+      border: 1px solid var(--wb-border);
+      border-radius: 3px;
+      font-family: var(--wb-mono);
+      font-size: 11px;
+      font-variant-numeric: tabular-nums;
+      white-space: nowrap;
+      overflow: hidden;
+    }
+
+    .contrast-sep {
+      color: var(--wb-border);
+      flex-shrink: 0;
+    }
+
+    .contrast-item {
+      white-space: nowrap;
+    }
+
+    .contrast-ok { color: var(--wb-ok); }
+    .contrast-ng { color: var(--wb-err); }
+    .contrast-na { color: var(--wb-muted); }
+
+    .token-list {
+      display: flex;
+      flex-direction: column;
+      gap: 5px;
+    }
+
+    .token-row {
+      display: grid;
+      grid-template-columns: minmax(0, 1fr) 26px 84px;
+      align-items: center;
+      gap: 6px;
+      padding-left: 6px;
+      border-left: 2px solid transparent;
+    }
+
+    .token-row.is-dirty {
+      border-left-color: var(--wb-accent);
+    }
+
+    .token-name {
+      font-family: var(--wb-mono);
+      font-size: 11px;
+      color: var(--wb-muted);
+      overflow: hidden;
+      text-overflow: ellipsis;
+      white-space: nowrap;
+    }
+
+    .token-row.is-dirty .token-name {
+      color: var(--wb-ink);
+    }
+
+    .token-row input[type="color"] {
+      width: 26px;
+      height: 22px;
+      padding: 0;
+      border: 1px solid var(--wb-border);
+      background: transparent;
+      cursor: pointer;
+    }
+
+    .token-row input[type="text"] {
+      width: 100%;
+      background: var(--wb-bg);
+      color: var(--wb-ink);
+      border: 1px solid var(--wb-border);
+      border-radius: 2px;
+      padding: 3px 6px;
+      font-family: var(--wb-mono);
+      font-size: 11px;
+    }
+
+    .outline-list {
+      display: flex;
+      flex-direction: column;
+      gap: 4px;
+    }
+
+    .outline-item {
+      appearance: none;
+      width: 100%;
+      text-align: left;
+      border: 1px solid transparent;
+      background: transparent;
+      color: var(--wb-ink);
+      padding: 7px 9px;
+      border-radius: 3px;
+      cursor: pointer;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 6px;
+      font-size: 12px;
+      font-family: var(--wb-sans);
+    }
+
+    .outline-item:hover { background: var(--wb-elevated); }
+    .outline-item.is-active {
+      background: var(--wb-accent-soft);
+      border-color: var(--wb-accent);
+    }
+
+    .outline-title {
+      overflow: hidden;
+      text-overflow: ellipsis;
+      white-space: nowrap;
+      min-width: 0;
+    }
+
+    .outline-id {
+      font-family: var(--wb-mono);
+      font-size: 10.5px;
+      color: var(--wb-muted);
+      margin-right: 6px;
+    }
+
+    .outline-meta {
+      display: flex;
+      gap: 4px;
+      flex-shrink: 0;
+    }
+
+    .pill-mini {
+      font-family: var(--wb-mono);
+      font-size: 10px;
+      padding: 1px 5px;
+      border-radius: 2px;
+      background: var(--wb-elevated);
+      border: 1px solid var(--wb-border);
+      color: var(--wb-muted);
+    }
+
+    .pill-mini.has-note { color: var(--wb-warn); border-color: rgba(226, 162, 59, 0.5); }
+    .pill-mini.has-edit { color: var(--wb-accent); border-color: rgba(77, 163, 217, 0.5); }
+
+    .section-card {
+      background: var(--wb-bg);
+      border: 1px solid var(--wb-border);
+      border-radius: 3px;
+      padding: 10px;
+      display: flex;
+      flex-direction: column;
+      gap: 8px;
+    }
+
+    .section-card-head {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      gap: 8px;
+    }
+
+    .section-card-head strong {
+      font-size: 12px;
+      overflow: hidden;
+      text-overflow: ellipsis;
+      white-space: nowrap;
+      min-width: 0;
+    }
+
+    textarea {
+      width: 100%;
+      background: var(--wb-bg);
+      color: var(--wb-ink);
+      border: 1px solid var(--wb-border);
+      border-radius: 3px;
+      padding: 8px;
+      font-family: var(--wb-sans);
+      font-size: 12px;
+      resize: vertical;
+    }
+
+    .comment-list {
+      display: flex;
+      flex-direction: column;
+      gap: 6px;
+    }
+
+    .comment-item {
+      background: var(--wb-elevated);
+      border: 1px solid var(--wb-border);
+      border-left: 2px solid var(--wb-warn);
+      padding: 7px 8px;
+      border-radius: 2px;
+      display: flex;
+      justify-content: space-between;
+      align-items: flex-start;
+      gap: 8px;
+      font-size: 12px;
+    }
+
+    .comment-text {
+      word-break: break-word;
+      min-width: 0;
+    }
+
+    .comment-del {
+      appearance: none;
+      border: 0;
+      background: transparent;
+      color: var(--wb-muted);
+      cursor: pointer;
+      font-size: 13px;
+      padding: 0 4px;
+      line-height: 1;
+      flex-shrink: 0;
+    }
+
+    .comment-del:hover { color: var(--wb-err); }
+
+    .prompt-box {
+      font-family: var(--wb-mono);
+      font-size: 11.5px;
+      line-height: 1.5;
+      min-height: 180px;
+      flex: 1 1 auto;
+      background: var(--wb-bg);
+      color: var(--wb-ink);
+    }
+
+    .action-row {
+      display: flex;
+      gap: 8px;
+      align-items: center;
+      flex-wrap: wrap;
+    }
+
+    .status-line {
+      font-family: var(--wb-mono);
+      font-size: 11px;
+      color: var(--wb-muted);
+      word-break: break-word;
+    }
+
+    .status-line.is-ok { color: var(--wb-ok); }
+    .status-line.is-err { color: var(--wb-err); }
+  </style>
+</head>
+<body>
+  <div class="wb-app">
+    <header class="wb-topbar">
+      <div class="wb-brand">
+        <span class="wb-logo">SHITATE SIDECAR</span>
+        <span class="wb-file" id="wb-filename">loading...</span>
+        <span class="wb-chip" id="wb-doctype">-</span>
+        <span class="wb-chip" id="wb-theme">-</span>
+      </div>
+      <div class="wb-controls">
+        <div class="seg" role="group" aria-label="表示幅">
+          <button type="button" id="vp-desktop" aria-pressed="true">1280px</button>
+          <button type="button" id="vp-mobile" aria-pressed="false">390px</button>
+        </div>
+        <button type="button" class="btn" id="btn-edit-mode" aria-pressed="false">直接編集: OFF</button>
+        <button type="button" class="btn" id="btn-toggle-panel" aria-pressed="false">パネル隠す</button>
+        <button type="button" class="btn" id="btn-run-qa">QA 検査</button>
+        <span class="badge badge-idle" id="qa-badge">QA: 未実行</span>
+        <button type="button" class="btn btn-primary" id="btn-save">HTML 書き戻し (0)</button>
+      </div>
+    </header>
+
+    <main class="wb-main" id="wb-main">
+      <section class="pane-canvas">
+        <div class="canvas-stage">
+          <iframe class="preview-frame" id="doc-frame" src="/doc" title="shitate document preview"></iframe>
+        </div>
+      </section>
+
+      <aside class="pane-inspector" id="pane-inspector">
+        <div class="tab-bar" role="tablist">
+          <button type="button" class="tab-btn" role="tab" data-tab="tokens" aria-selected="true">:root トークン</button>
+          <button type="button" class="tab-btn" role="tab" data-tab="sections" aria-selected="false">セクション編集</button>
+          <button type="button" class="tab-btn" role="tab" data-tab="prompt" aria-selected="false">修正プロンプト</button>
+        </div>
+
+        <div class="inspector-body">
+          <div class="tab-panel is-open" id="panel-tokens" role="tabpanel">
+            <p class="panel-title">Layer 2 :root トークン編集</p>
+            <div class="preset-row" id="preset-row"></div>
+            <div class="contrast-bar" id="contrast-bar">
+              <span class="contrast-item contrast-na">本文 -</span>
+              <span class="contrast-sep">/</span>
+              <span class="contrast-item contrast-na">強調 -</span>
+            </div>
+            <div class="token-list" id="token-list"></div>
+          </div>
+
+          <div class="tab-panel" id="panel-sections" role="tabpanel">
+            <p class="panel-title">セクション選択・直接編集・コメント</p>
+            <div class="outline-list" id="outline-list"></div>
+            <div class="section-card">
+              <div class="section-card-head">
+                <strong id="active-sec-label">-</strong>
+                <button type="button" class="btn" id="btn-edit-section">この節を直接編集</button>
+              </div>
+              <textarea id="comment-input" rows="2" placeholder="このセクションへの修正指示メモ（プロンプトへ自動反映）"></textarea>
+              <div class="action-row">
+                <button type="button" class="btn" id="btn-add-comment">コメント追加</button>
+                <span class="status-line" id="edit-hint">プレビュー内の節をクリックして選択</span>
+              </div>
+              <div class="comment-list" id="comment-list"></div>
+            </div>
+          </div>
+
+          <div class="tab-panel" id="panel-prompt" role="tabpanel">
+            <p class="panel-title">修正プロンプト出力・書き戻し</p>
+            <textarea class="prompt-box" id="prompt-output" readonly></textarea>
+            <div class="action-row">
+              <button type="button" class="btn btn-primary" id="btn-copy-prompt">プロンプトをコピー</button>
+              <button type="button" class="btn" id="btn-save-secondary">HTML 書き戻し</button>
+            </div>
+            <div class="status-line" id="save-status">未保存の変更はありません</div>
+          </div>
+        </div>
+      </aside>
+    </main>
+  </div>
+
+  <script>
+    const EDITABLE_TOKENS = [
+      '--surface-page', '--surface-elevated', '--surface-subtle', '--surface-code',
+      '--ink-primary', '--ink-secondary', '--ink-muted', '--ink-inverse',
+      '--accent', '--accent-soft',
+      '--status-positive', '--status-positive-soft',
+      '--status-caution', '--status-caution-soft',
+      '--border-subtle', '--border-strong', '--border-ink',
+      '--radius'
+    ];
+
+    const EDITABLE_SELECTOR = 'h1, h2, h3, h4, p, li, td, th, dd, dt, figcaption, blockquote, .kpi-value, .kpi-label, .caution-tag';
+
+    const state = {
+      meta: null,
+      originalTokens: {},
+      tokenEdits: {},
+      appliedTokenKeys: new Set(),
+      themeOverride: null,
+      sectionEdits: {},
+      comments: [],
+      activeSectionId: null,
+      editMode: false,
+      panelCollapsed: false,
+      lastQa: null,
+      saving: false,
+    };
+
+    const $ = (selector) => document.querySelector(selector);
+    const $$ = (selector) => [...document.querySelectorAll(selector)];
+
+    function expandHex(value) {
+      const trimmed = (value || '').trim();
+      const m6 = trimmed.match(/^#([0-9a-f]{6})$/i);
+      if (m6) return '#' + m6[1].toLowerCase();
+      const m3 = trimmed.match(/^#([0-9a-f]{3})$/i);
+      if (m3) {
+        const [r, g, b] = m3[1].toLowerCase().split('');
+        return `#${r}${r}${g}${g}${b}${b}`;
+      }
+      return null;
+    }
+
+    function normalizeForCompare(value) {
+      const trimmed = (value || '').trim();
+      return expandHex(trimmed) || trimmed;
+    }
+
+    function sameTokenValue(a, b) {
+      if (a == null && b == null) return true;
+      if (a == null || b == null) return false;
+      return normalizeForCompare(a) === normalizeForCompare(b);
+    }
+
+    function hexToRgb(hex) {
+      const full = expandHex(hex);
+      if (!full) return null;
+      const n = parseInt(full.slice(1), 16);
+      return [(n >> 16) & 255, (n >> 8) & 255, n & 255];
+    }
+
+    function contrastRatio(h1, h2) {
+      const a = hexToRgb(h1);
+      const b = hexToRgb(h2);
+      if (!a || !b) return null;
+      const lum = (rgb) => rgb.map((v) => {
+        const c = v / 255;
+        return c <= 0.03928 ? c / 12.92 : Math.pow((c + 0.055) / 1.055, 2.4);
+      }).reduce((acc, v, i) => acc + v * [0.2126, 0.7152, 0.0722][i], 0);
+      const l1 = lum(a);
+      const l2 = lum(b);
+      return +((Math.max(l1, l2) + 0.05) / (Math.min(l1, l2) + 0.05)).toFixed(2);
+    }
+
+    function currentTokens() {
+      return { ...state.originalTokens, ...state.tokenEdits };
+    }
+
+    function changedTokenEntries() {
+      const entries = [];
+      for (const [k, v] of Object.entries(state.tokenEdits)) {
+        if (!sameTokenValue(state.originalTokens[k], v)) {
+          entries.push([k, v]);
+        }
+      }
+      return entries;
+    }
+
+    function dirtyCount() {
+      return changedTokenEntries().length + Object.keys(state.sectionEdits).length + (state.themeOverride ? 1 : 0);
+    }
+
+    function setTokenEdit(tokenName, rawValue) {
+      const nextVal = (rawValue || '').trim();
+      if (!nextVal) {
+        delete state.tokenEdits[tokenName];
+        return;
+      }
+      if (sameTokenValue(state.originalTokens[tokenName], nextVal)) {
+        delete state.tokenEdits[tokenName];
+      } else {
+        state.tokenEdits[tokenName] = nextVal;
+      }
+    }
+
+    function setStatus(message, tone = '') {
+      const el = $('#save-status');
+      el.textContent = message;
+      el.className = 'status-line' + (tone ? ` is-${tone}` : '');
+    }
+
+    function updateDirtyBadge() {
+      const n = dirtyCount();
+      $('#btn-save').textContent = `HTML 書き戻し (${n})`;
+      renderPrompt();
+    }
+
+    function updateContrast() {
+      const bar = $('#contrast-bar');
+      bar.textContent = '';
+      const t = currentTokens();
+      const items = [
+        ['本文', contrastRatio(t['--ink-primary'], t['--surface-page'])],
+        ['強調', contrastRatio(t['--accent'], t['--surface-page'])],
+      ];
+      items.forEach(([label, ratio], idx) => {
+        if (idx > 0) {
+          const sep = document.createElement('span');
+          sep.className = 'contrast-sep';
+          sep.textContent = '/';
+          bar.appendChild(sep);
+        }
+        const span = document.createElement('span');
+        if (ratio === null) {
+          span.className = 'contrast-item contrast-na';
+          span.textContent = `${label} -`;
+        } else {
+          const ok = ratio >= 4.5;
+          span.className = `contrast-item ${ok ? 'contrast-ok' : 'contrast-ng'}`;
+          span.textContent = `${label} ${ratio.toFixed(2)}:1 ${ok ? 'AA' : 'NG'}`;
+        }
+        bar.appendChild(span);
+      });
+    }
+
+    function applyTokensToFrame() {
+      const doc = $('#doc-frame').contentDocument;
+      if (!doc || !doc.documentElement) return;
+      const activeKeys = new Set(Object.keys(state.tokenEdits));
+      for (const prev of state.appliedTokenKeys) {
+        if (!activeKeys.has(prev)) {
+          doc.documentElement.style.removeProperty(prev);
+        }
+      }
+      for (const [k, v] of Object.entries(state.tokenEdits)) {
+        doc.documentElement.style.setProperty(k, v);
+      }
+      state.appliedTokenKeys = activeKeys;
+      updateContrast();
+    }
+
+    function renderPresets() {
+      const row = $('#preset-row');
+      row.textContent = '';
+      const presets = state.meta?.presets || [];
+      for (const preset of presets) {
+        const btn = document.createElement('button');
+        btn.type = 'button';
+        btn.className = 'btn preset-btn';
+        btn.dataset.preset = preset.name;
+        const activeTheme = state.themeOverride || state.meta?.theme;
+        btn.setAttribute('aria-pressed', String(activeTheme === preset.name));
+        const label = document.createElement('span');
+        label.textContent = preset.name;
+        btn.appendChild(label);
+        if (preset.source === 'user' || preset.source === 'override') {
+          const tag = document.createElement('span');
+          tag.className = `source-tag is-${preset.source}`;
+          tag.textContent = preset.source;
+          btn.appendChild(tag);
+        }
+        btn.addEventListener('click', () => applyPreset(preset));
+        row.appendChild(btn);
+      }
+      const resetBtn = document.createElement('button');
+      resetBtn.type = 'button';
+      resetBtn.className = 'btn';
+      resetBtn.id = 'btn-reset-tokens';
+      resetBtn.textContent = '元に戻す';
+      resetBtn.addEventListener('click', () => {
+        state.tokenEdits = {};
+        state.themeOverride = null;
+        renderPresets();
+        renderTokenControls();
+        applyTokensToFrame();
+        updateDirtyBadge();
+      });
+      row.appendChild(resetBtn);
+    }
+
+    function applyPreset(preset) {
+      const nextEdits = {};
+      for (const [k, v] of Object.entries(preset.tokens || {})) {
+        if (!sameTokenValue(state.originalTokens[k], v)) {
+          nextEdits[k] = String(v).trim();
+        }
+      }
+      state.tokenEdits = nextEdits;
+      state.themeOverride = preset.name === state.meta?.theme ? null : preset.name;
+      renderPresets();
+      renderTokenControls();
+      applyTokensToFrame();
+      updateDirtyBadge();
+    }
+
+    function renderTokenControls() {
+      const container = $('#token-list');
+      container.textContent = '';
+      const merged = currentTokens();
+      for (const tok of EDITABLE_TOKENS) {
+        if (!(tok in merged)) continue;
+        const val = merged[tok];
+        const expanded = expandHex(val);
+        const row = document.createElement('div');
+        row.className = 'token-row' + (tok in state.tokenEdits ? ' is-dirty' : '');
+        row.dataset.tokenRow = tok;
+
+        const nameEl = document.createElement('span');
+        nameEl.className = 'token-name';
+        nameEl.title = tok;
+        nameEl.textContent = tok;
+        row.appendChild(nameEl);
+
+        let colorEl = null;
+        if (expanded) {
+          colorEl = document.createElement('input');
+          colorEl.type = 'color';
+          colorEl.value = expanded;
+          colorEl.dataset.tok = tok;
+          colorEl.setAttribute('aria-label', `${tok} カラー`);
+          row.appendChild(colorEl);
+        } else {
+          row.appendChild(document.createElement('span'));
+        }
+
+        const textEl = document.createElement('input');
+        textEl.type = 'text';
+        textEl.value = val;
+        textEl.dataset.tokText = tok;
+        textEl.setAttribute('aria-label', tok);
+        row.appendChild(textEl);
+
+        const onChange = (nextVal) => {
+          setTokenEdit(tok, nextVal);
+          const effective = currentTokens()[tok] || '';
+          const nextHex = expandHex(effective);
+          if (colorEl && nextHex) colorEl.value = nextHex;
+          textEl.value = effective;
+          row.classList.toggle('is-dirty', tok in state.tokenEdits);
+          applyTokensToFrame();
+          updateDirtyBadge();
+        };
+
+        if (colorEl) {
+          colorEl.addEventListener('input', (e) => onChange(e.target.value));
+        }
+        textEl.addEventListener('change', (e) => onChange(e.target.value));
+        container.appendChild(row);
+      }
+      updateContrast();
+    }
+
+    function renderOutlines() {
+      const sections = state.meta?.sections || [];
+      const list = $('#outline-list');
+      list.textContent = '';
+      for (const sec of sections) {
+        const notes = state.comments.filter((c) => c.sectionId === sec.id).length;
+        const edited = Boolean(state.sectionEdits[sec.id]);
+        const btn = document.createElement('button');
+        btn.type = 'button';
+        btn.className = 'outline-item' + (state.activeSectionId === sec.id ? ' is-active' : '');
+        btn.dataset.sectionBtn = sec.id;
+
+        const titleWrap = document.createElement('span');
+        titleWrap.className = 'outline-title';
+        const idSpan = document.createElement('span');
+        idSpan.className = 'outline-id';
+        idSpan.textContent = sec.id;
+        titleWrap.appendChild(idSpan);
+        titleWrap.appendChild(document.createTextNode(sec.title));
+        btn.appendChild(titleWrap);
+
+        const meta = document.createElement('span');
+        meta.className = 'outline-meta';
+        if (edited) {
+          const editPill = document.createElement('span');
+          editPill.className = 'pill-mini has-edit';
+          editPill.textContent = '編集';
+          meta.appendChild(editPill);
+        }
+        if (notes > 0) {
+          const notePill = document.createElement('span');
+          notePill.className = 'pill-mini has-note';
+          notePill.textContent = String(notes);
+          meta.appendChild(notePill);
+        }
+        btn.appendChild(meta);
+
+        btn.addEventListener('click', () => selectSection(sec.id, true));
+        list.appendChild(btn);
+      }
+      const active = sections.find((s) => s.id === state.activeSectionId);
+      $('#active-sec-label').textContent = active ? `${active.id} · ${active.title}` : '-';
+      renderComments();
+    }
+
+    function renderComments() {
+      const list = $('#comment-list');
+      list.textContent = '';
+      const filtered = state.comments.filter((c) => !state.activeSectionId || c.sectionId === state.activeSectionId);
+      for (const c of filtered) {
+        const div = document.createElement('div');
+        div.className = 'comment-item';
+        const span = document.createElement('span');
+        span.className = 'comment-text';
+        const idEl = document.createElement('strong');
+        idEl.textContent = `[${c.sectionId}] `;
+        span.appendChild(idEl);
+        span.appendChild(document.createTextNode(c.text));
+        div.appendChild(span);
+
+        const del = document.createElement('button');
+        del.type = 'button';
+        del.className = 'comment-del';
+        del.setAttribute('aria-label', `${c.sectionId} のコメントを削除`);
+        del.textContent = '×';
+        del.addEventListener('click', () => {
+          state.comments = state.comments.filter((item) => item.id !== c.id);
+          renderOutlines();
+          renderPrompt();
+        });
+        div.appendChild(del);
+        list.appendChild(div);
+      }
+    }
+
+    function renderPrompt() {
+      const lines = [];
+      lines.push(`対象ファイル: ${state.meta?.fileName || ''}`);
+      lines.push(`docType: ${state.meta?.docType || '-'} / theme: ${state.themeOverride || state.meta?.theme || '-'}`);
+
+      const tokenEntries = changedTokenEntries();
+      if (state.themeOverride) {
+        lines.push('');
+        lines.push(`【テーマ切替】 ${state.meta?.theme || '-'} -> ${state.themeOverride}`);
+      }
+      if (tokenEntries.length > 0) {
+        lines.push('');
+        lines.push('【:root トークン変更】');
+        for (const [k, v] of tokenEntries) {
+          lines.push(`- ${k}: ${state.originalTokens[k] || '(new)'} -> ${v}`);
+        }
+      }
+      const editedIds = Object.keys(state.sectionEdits);
+      if (editedIds.length > 0) {
+        lines.push('');
+        lines.push('【直接編集済みセクション】');
+        for (const sid of editedIds) {
+          lines.push(`- ${sid}: 本文を直接編集済み（書き戻し対象）`);
+        }
+      }
+      if (state.comments.length > 0) {
+        lines.push('');
+        lines.push('【セクション別修正指示】');
+        for (const c of state.comments) {
+          lines.push(`- [${c.sectionId}] ${c.text}`);
+        }
+      }
+      if (state.lastQa) {
+        const vcount = (state.lastQa.violations || []).length;
+        lines.push('');
+        lines.push(`【直近 QA 判定】 ${state.lastQa.verdict} (driver=${state.lastQa.driver || '-'}, violations=${vcount})`);
+      }
+      if (
+        !state.themeOverride &&
+        tokenEntries.length === 0 &&
+        editedIds.length === 0 &&
+        state.comments.length === 0 &&
+        !state.lastQa
+      ) {
+        lines.push('');
+        lines.push('（トークン変更・直接編集・セクションコメントを追加すると、ここに修正プロンプトが自動生成されます）');
+      }
+      $('#prompt-output').value = lines.join('\n');
+    }
+
+    function injectFrameEphemeralOverlay() {
+      const doc = $('#doc-frame').contentDocument;
+      if (!doc || !doc.head) return;
+      state.appliedTokenKeys = new Set();
+      if (!doc.getElementById('__wb_ephemeral')) {
+        const st = doc.createElement('style');
+        st.id = '__wb_ephemeral';
+        st.textContent = [
+          '[data-section-id] { transition: outline-color 120ms ease; outline: 2px solid transparent; outline-offset: 4px; }',
+          '[data-section-id]:hover { outline-color: rgba(77, 163, 217, 0.45); cursor: pointer; }',
+          '[data-section-id][data-wb-selected="true"] { outline-color: #4DA3D9; }',
+          '[data-wb-editing="true"] { outline: 2px dashed #E2A23B !important; background: rgba(226, 162, 59, 0.05); }',
+        ].join('\n');
+        doc.head.appendChild(st);
+      }
+      doc.querySelectorAll('[data-section-id]').forEach((sec) => {
+        if (sec.dataset.wbBound) return;
+        sec.dataset.wbBound = '1';
+        sec.addEventListener('click', () => {
+          const sid = sec.getAttribute('data-section-id');
+          if (sid) selectSection(sid, false);
+        });
+      });
+      syncFrameSelection();
+      applyTokensToFrame();
+    }
+
+    function syncFrameSelection() {
+      const doc = $('#doc-frame').contentDocument;
+      if (!doc) return;
+      doc.querySelectorAll('[data-section-id]').forEach((sec) => {
+        const sid = sec.getAttribute('data-section-id');
+        const isSel = sid === state.activeSectionId;
+        sec.setAttribute('data-wb-selected', String(isSel));
+        const editable = Boolean(isSel && state.editMode);
+        sec.setAttribute('data-wb-editing', String(editable));
+        sec.querySelectorAll(EDITABLE_SELECTOR).forEach((el) => {
+          if (el.closest('svg')) return;
+          if (editable) {
+            el.setAttribute('contenteditable', 'true');
+            el.setAttribute('spellcheck', 'false');
+            if (!el.dataset.wbInputBound) {
+              el.dataset.wbInputBound = '1';
+              el.addEventListener('input', () => captureSectionEdit(sid, sec));
+            }
+          } else {
+            el.removeAttribute('contenteditable');
+            el.removeAttribute('spellcheck');
+          }
+        });
+      });
+    }
+
+    function captureSectionEdit(sid, secEl) {
+      const clone = secEl.cloneNode(true);
+      clone.querySelectorAll('style#__wb_ephemeral, script[id^="__wb_"]').forEach((node) => node.remove());
+      clone.querySelectorAll('*').forEach((el) => {
+        for (const attr of [...el.attributes]) {
+          const name = attr.name.toLowerCase();
+          if (name === 'contenteditable' || name === 'spellcheck' || name.startsWith('data-wb-')) {
+            el.removeAttribute(attr.name);
+          }
+        }
+      });
+      state.sectionEdits[sid] = clone.innerHTML;
+      renderOutlines();
+      updateDirtyBadge();
+    }
+
+    function selectSection(sid, scrollIntoView) {
+      state.activeSectionId = sid;
+      renderOutlines();
+      syncFrameSelection();
+      if (scrollIntoView) {
+        const doc = $('#doc-frame').contentDocument;
+        const el = doc?.querySelector(`[data-section-id="${CSS.escape(sid)}"]`);
+        if (el) el.scrollIntoView({ behavior: 'smooth', block: 'start' });
+      }
+    }
+
+    function setEditMode(on) {
+      state.editMode = on;
+      $('#btn-edit-mode').setAttribute('aria-pressed', String(on));
+      $('#btn-edit-mode').textContent = on ? '直接編集: ON' : '直接編集: OFF';
+      $('#btn-edit-section').textContent = on ? '直接編集を終了' : 'この節を直接編集';
+      syncFrameSelection();
+    }
+
+    function setPanelCollapsed(collapsed) {
+      state.panelCollapsed = collapsed;
+      $('#wb-main').classList.toggle('is-collapsed', collapsed);
+      const btn = $('#btn-toggle-panel');
+      btn.setAttribute('aria-pressed', String(collapsed));
+      btn.textContent = collapsed ? 'パネル表示' : 'パネル隠す';
+    }
+
+    function activateTab(tabName) {
+      $$('.tab-btn').forEach((b) => b.setAttribute('aria-selected', String(b.dataset.tab === tabName)));
+      $$('.tab-panel').forEach((p) => p.classList.toggle('is-open', p.id === `panel-${tabName}`));
+    }
+
+    async function saveToDisk() {
+      if (state.saving) return;
+      state.saving = true;
+      $('#btn-save').disabled = true;
+      $('#btn-save-secondary').disabled = true;
+      setStatus('書き戻し中...');
+      try {
+        const tokenPayload = Object.fromEntries(changedTokenEntries());
+        const resp = await fetch('/api/save', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            tokens: tokenPayload,
+            sections: state.sectionEdits,
+            theme: state.themeOverride,
+          }),
+        });
+        const res = await resp.json();
+        if (!resp.ok || !res.saved) {
+          setStatus(`書き戻し失敗: ${res.error || resp.statusText}`, 'err');
+          return;
+        }
+        state.originalTokens = currentTokens();
+        state.tokenEdits = {};
+        state.sectionEdits = {};
+        if (state.themeOverride) {
+          state.meta.theme = state.themeOverride;
+          if (state.meta.manifest) state.meta.manifest.theme = state.themeOverride;
+          $('#wb-theme').textContent = state.themeOverride;
+          state.themeOverride = null;
+        }
+        setStatus(`書き戻し完了 (${res.bytes} bytes)`, 'ok');
+        renderPresets();
+        renderTokenControls();
+        renderOutlines();
+        updateDirtyBadge();
+        const frame = $('#doc-frame');
+        frame.contentWindow?.location.reload();
+        await runQa();
+      } catch (err) {
+        setStatus(`書き戻し失敗: ${err.message || err}`, 'err');
+      } finally {
+        state.saving = false;
+        $('#btn-save').disabled = false;
+        $('#btn-save-secondary').disabled = false;
+      }
+    }
+
+    async function runQa() {
+      const badge = $('#qa-badge');
+      badge.className = 'badge badge-warn';
+      badge.textContent = 'QA: 実行中...';
+      try {
+        const resp = await fetch('/api/qa', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: '{}',
+        });
+        const data = await resp.json();
+        if (!resp.ok) {
+          badge.className = 'badge badge-err';
+          badge.textContent = 'QA: ERROR';
+          setStatus(`QA 実行失敗: ${data.error || resp.statusText}`, 'err');
+          return;
+        }
+        state.lastQa = data;
+        const vcount = (data.violations || []).length;
+        if (data.verdict === 'PASS') {
+          badge.className = 'badge badge-ok';
+          badge.textContent = `QA: PASS (${data.driver})`;
+        } else if (data.verdict === 'UNVERIFIED_STATIC_ONLY') {
+          badge.className = 'badge badge-warn';
+          badge.textContent = 'QA: 静的のみOK';
+        } else {
+          badge.className = 'badge badge-err';
+          badge.textContent = `QA: FAIL (${vcount}件)`;
+        }
+        renderPrompt();
+      } catch (err) {
+        badge.className = 'badge badge-err';
+        badge.textContent = 'QA: ERROR';
+        setStatus(`QA 実行失敗: ${err.message || err}`, 'err');
+      }
+    }
+
+    async function copyPrompt() {
+      const box = $('#prompt-output');
+      const btn = $('#btn-copy-prompt');
+      try {
+        await navigator.clipboard.writeText(box.value);
+        setStatus('修正プロンプトをコピーしました', 'ok');
+      } catch {
+        box.select();
+        document.execCommand('copy');
+        setStatus('修正プロンプトを選択コピーしました', 'ok');
+      }
+      btn.textContent = 'コピー済み';
+      setTimeout(() => {
+        btn.textContent = 'プロンプトをコピー';
+      }, 1500);
+    }
+
+    function addComment() {
+      const input = $('#comment-input');
+      const text = input.value.trim();
+      if (!text || !state.activeSectionId) return;
+      state.comments.push({ id: `${Date.now()}-${Math.random().toString(16).slice(2)}`, sectionId: state.activeSectionId, text });
+      input.value = '';
+      renderOutlines();
+      renderPrompt();
+    }
+
+    async function init() {
+      const resp = await fetch('/api/meta');
+      state.meta = await resp.json();
+      state.originalTokens = { ...(state.meta.tokens || {}) };
+      $('#wb-filename').textContent = state.meta.fileName || '-';
+      $('#wb-doctype').textContent = state.meta.docType || '-';
+      $('#wb-theme').textContent = state.meta.theme || '-';
+      state.activeSectionId = state.meta.sections?.[0]?.id || null;
+
+      renderPresets();
+      renderTokenControls();
+      renderOutlines();
+      renderPrompt();
+
+      const frame = $('#doc-frame');
+      frame.addEventListener('load', injectFrameEphemeralOverlay);
+      if (frame.contentDocument?.readyState === 'complete') {
+        injectFrameEphemeralOverlay();
+      }
+
+      $$('.tab-btn').forEach((btn) => btn.addEventListener('click', () => activateTab(btn.dataset.tab)));
+
+      $('#vp-desktop').addEventListener('click', () => {
+        frame.classList.remove('is-mobile');
+        $('#vp-desktop').setAttribute('aria-pressed', 'true');
+        $('#vp-mobile').setAttribute('aria-pressed', 'false');
+      });
+      $('#vp-mobile').addEventListener('click', () => {
+        frame.classList.add('is-mobile');
+        $('#vp-desktop').setAttribute('aria-pressed', 'false');
+        $('#vp-mobile').setAttribute('aria-pressed', 'true');
+      });
+
+      $('#btn-edit-mode').addEventListener('click', () => setEditMode(!state.editMode));
+      $('#btn-edit-section').addEventListener('click', () => setEditMode(!state.editMode));
+      $('#btn-toggle-panel').addEventListener('click', () => setPanelCollapsed(!state.panelCollapsed));
+      $('#btn-add-comment').addEventListener('click', addComment);
+      $('#comment-input').addEventListener('keydown', (e) => {
+        if ((e.metaKey || e.ctrlKey) && e.key === 'Enter') {
+          e.preventDefault();
+          addComment();
+        }
+      });
+
+      $('#btn-copy-prompt').addEventListener('click', copyPrompt);
+      $('#btn-save').addEventListener('click', saveToDisk);
+      $('#btn-save-secondary').addEventListener('click', saveToDisk);
+      $('#btn-run-qa').addEventListener('click', runQa);
+    }
+
+    init();
+  </script>
+</body>
+</html>
