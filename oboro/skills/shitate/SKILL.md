@@ -1,12 +1,12 @@
 ---
 name: shitate
-description: "オフライン・印刷対応の単一HTML資料を仕立てる。AI作業結果の確認ダッシュボード、仕組み・設計の1ページ図解、比較・意思決定シート、発表用HTMLスライドの作成、および参考資料からのテーマ抽出や修正フィードバックの反映に使う。React等のWebアプリ開発、複数ファイル構成のサイト構築、音声付き解説動画（kataribe）には使わない。"
+description: "オフライン・レスポンシブ・A4 PDF 印刷対応の単一HTML資料を仕立てる。AI作業結果の確認ダッシュボード、仕組み・設計の1ページ図解、比較・意思決定シート、発表用HTMLスライドの作成、および参考資料からのテーマ抽出や修正フィードバックの反映に使う。React等のWebアプリ開発、複数ファイル構成のサイト構築、音声付き解説動画（kataribe）には使わない。"
 allowed-tools: Bash(python3 "${CLAUDE_SKILL_DIR}/scripts/qa_check.py" *) Bash(python3 "${CLAUDE_SKILL_DIR}/scripts/reflexion.py" *) Bash(python3 "${CLAUDE_SKILL_DIR}/scripts/workbench.py" *) Bash(python3 "${CLAUDE_PLUGIN_ROOT}/scripts/oboro_config.py" get shitate.data_dir)
 ---
 
 # shitate
 
-オフライン・印刷対応の単一 HTML ファイルで、用途に合った資料を仕立てる。内容の確定と見た目の適用を分け、独立批評とブラウザ実測（Fail-Closed）を通して崩れのない成果物を出力する。
+オフライン完結・スマホ幅対応のレスポンシブ表示・A4 PDF 印刷（文書系は A4 縦、スライド系は A4 横）を両立する単一 HTML ファイルで、用途に合った資料を仕立てる。内容の確定と見た目の適用を分け、独立批評とブラウザ実測（Fail-Closed）を通して崩れのない成果物を出力する。
 
 `<スキルディレクトリ>` は `${CLAUDE_SKILL_DIR}` とする。参照ファイル内では変数が展開されないため、コマンド実行時はこのパスを使う。
 
@@ -55,12 +55,12 @@ HTML や CSS を書き始める前に、作業メモとして次の 4 点を確�
 
 ### Stage 2: Design Binding（二層 Semantic Design Tokens）
 
-1. [references/base-identity.md](references/base-identity.md)（Layer 1：不変ベース、JLREQ 日本語組版、`@media print`、Sidecar DOM・マニフェスト契約、SVG 規則）を読む。
+1. [references/base-identity.md](references/base-identity.md)（Layer 1：不変ベース、JLREQ 日本語組版、スマホ幅を含むレスポンシブ設計、A4 `@page`・`@media print`、インライン SVG 規則、Sidecar DOM・マニフェスト契約）を読む。
 2. Stage 0 で選んだテーマ定義（Layer 2：セマンティックトークン上書きとテーマ固有の組版規則）を `:root` に適用する。
 3. コンポーネント CSS およびインライン SVG の色はすべて `var(--*)` を参照し、ハードコード hex 色を残さない。外部 CDN・外部 Web フォント・外部 JS/CSS URL への依存をゼロにする。
-4. 決めた保存先へ単一 HTML ファイルを書き出す。
+4. `<meta name="viewport" content="width=device-width, initial-scale=1.0">`、`@media screen` に限定したタブレット・スマホ用ブレークポイント、および用途に合った `@page`（文書系は `A4 portrait`、`html-deck` は `A4 landscape`）と `@media print` を組み込み、決めた保存先へ単一 HTML ファイルを書き出す。
 
-**完了条件：** 外部リソース依存ゼロ、Layer 1 + Layer 2 トークン契約・`article[data-doc-type][data-theme]`・`data-section-id`・`#doc-manifest` をすべて満たした単一 HTML が保存されている。
+**完了条件：** 外部リソース依存ゼロ、Layer 1 + Layer 2 トークン契約・レスポンシブ／A4 印刷契約・`article[data-doc-type][data-theme]`・`data-section-id`・`#doc-manifest` をすべて満たした単一 HTML が保存されている。
 
 ### Stage 3: Evaluator-Optimizer Critique（独立批評ループ）
 
@@ -75,13 +75,13 @@ HTML や CSS を書き始める前に、作業メモとして次の 4 点を確�
    ```sh
    python3 "${CLAUDE_SKILL_DIR}/scripts/qa_check.py" <html-path> --driver auto
    ```
-   `--driver` は環境に応じて `orca` / `playwright` / `static` へ明示切替できる。Playwright 未導入の環境で Chromium 実測する場合は、`uv run --with playwright python3 "${CLAUDE_SKILL_DIR}/scripts/qa_check.py" <html-path> --driver playwright` のように Playwright 同梱の Python で実行する（初回のみ `uv run --with playwright playwright install chromium` が必要）。
+   `--driver` は環境に応じて `playwright` / `orca` / `static` へ明示切替できる。Playwright ドライバはデスクトップ（`1280px`）、タブレット（`768px`）、スマホ（`390px`・`375px`）の各画面幅に加え、`@media print` エミュレーション（A4 縦または A4 横の印刷領域幅）と実 A4 PDF レンダリング（用紙サイズ・向き・スライド枚数一致）まで自動検証する。生成 PDF を保存したいときは `--pdf <dir>`、画面ごとのスクリーンショットを保存したいときは `--screenshot <dir>` を付ける。Playwright 未導入の環境で Chromium 実測する場合は、`uv run --with playwright python3 "${CLAUDE_SKILL_DIR}/scripts/qa_check.py" <html-path> --driver playwright` を実行する（初回のみ `uv run --with playwright playwright install chromium-headless-shell` が必要）。
 2. 計測結果（終了コード・JSON 出力）を確認する。
-   - 終了コード `0`（`verdict: "PASS"`）：すべての不変条件（横はみ出し、極小文字、コントラスト比 4.5:1 以上、外部 URL ゼロ、SVG テキスト重複・枠外・親 `<rect>` 接触、Sidecar 契約、CSS/SVG ハードコード色）を通過した。
+   - 終了コード `0`（`verdict: "PASS"`）：Playwright によりすべての不変条件（デスクトップ・タブレット・スマホ幅および A4 印刷幅での横はみ出し・要素見切れ・テキスト重なりゼロ、極小文字ゼロ、コントラスト比 4.5:1 以上、外部 URL ゼロ、SVG テキスト重複・枠外・親 `<rect>` 接触ゼロ、`viewport` メタタグ、`@page` A4 向き整合、実 PDF 寸法・枚数整合、Sidecar 契約、CSS/SVG ハードコード色ゼロ）を通過した。
    - 終了コード `1`（`verdict: "FAIL"`）：違反項目を修正するため Stage 2 へ戻り、再計測する（最大 2 周）。修正できない違反が残る場合は完了扱いにせず、未解決項目を報告して止める。
-   - 終了コード `2`（`verdict: "UNVERIFIED_STATIC_ONLY"`）：利用可能なブラウザドライバがなく静的検査だけを通過した状態である。**ブラウザ実測が未通過である旨を出力報告に明記し、完全 PASS 扱いにはしない。**
+   - 終了コード `2`（`verdict: "PARTIAL_BROWSER_ONLY"` または `"UNVERIFIED_STATIC_ONLY"`）：`orca` による現在ビューポートのみの実測（スマホ幅・A4 印刷・実 PDF 未計測）、または静的検査だけを通過した状態である。**未計測の検証範囲を出力報告へ明記し、完全 PASS 扱いにはしない。**
 
-**完了条件：** `qa_check.py` が実行され、PASS 結果（またはブラウザ未利用時の `UNVERIFIED_STATIC_ONLY` と未検証項目）を報告できる状態になっている。
+**完了条件：** `qa_check.py` が実行され、PASS 結果（または一部未検証時の `PARTIAL_BROWSER_ONLY` / `UNVERIFIED_STATIC_ONLY` と未検証項目）を報告できる状態になっている。
 
 ## Sidecar Workbench（任意・GUI 調整）
 
@@ -111,4 +111,4 @@ python3 "${CLAUDE_SKILL_DIR}/scripts/workbench.py" <html-path> --qa-driver auto
 - 使用したプレイブックとテーマ名
 - 適用した過去教訓の件数（該当があれば要約）
 - Stage 3 批評での主な修正点（あれば）
-- Stage 4 `qa_check.py` の使用ドライバ、判定（`PASS` / `UNVERIFIED_STATIC_ONLY`）、主要実測値（幅・コントラスト比・SVG 問題件数）
+- Stage 4 `qa_check.py` の使用ドライバ、判定（`PASS` / `PARTIAL_BROWSER_ONLY` / `UNVERIFIED_STATIC_ONLY`）、主要実測値（デスクトップ・スマホ幅・A4 印刷幅のはみ出し、コントラスト比、SVG 問題件数、A4 PDF ページ数と向き）

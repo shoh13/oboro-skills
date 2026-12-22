@@ -47,14 +47,19 @@ Stage 2 で生成した単一 HTML を、設計者ではなく批評家ロール
   - 本文に `font-feature-settings: "palt" 1` が掛かって文字送りが詰まっている、または `line-height` が `1.65` 未満で窮屈になっている。
   - 数値・日付・節番号に `tabular-nums` が指定されていない。
 
-### 軸 5: 用途適合性と契約充足（Playbook & Contract Fit）
+### 軸 5: 用途適合性・レスポンシブ・A4 印刷契約（Playbook, Responsive & Print Fit）
 
-- **見るもの**：選んだプレイブックの完了条件と Sidecar 契約を満たしているか。
+- **見るもの**：選んだプレイブックの完了条件、レスポンシブ設計、A4 PDF 出力契約、Sidecar 契約を満たしているか。
 - **CRITICAL**：
   - `<article data-doc-type="..." data-theme="...">`、`data-section-id`、`#doc-manifest` のいずれかが欠落、または JSON が壊れている。
-  - モバイル用ブレークポイントに `screen` 指定がなく（`@media (max-width: ...)`）、A4 印刷時にモバイルレイアウトが誤発火する。
+  - `<meta name="viewport" content="width=device-width, initial-scale=1.0">` が欠落している。
+  - `@page` が欠落している、または用紙向きが用途と一致していない（文書系は `A4 portrait`、`html-deck` は `A4 landscape`）。
+  - モバイル用ブレークポイントに `screen` 指定がなく（`@media (max-width: ...)` や `@media (width <= ...)`）、A4 印刷時にモバイルレイアウトが誤発火する。
 - **MAJOR**：
   - 選んだプレイブック固有の必須要素が欠けている（例：`decision-sheet` なのに棄却条件や比較軸がない、`agent-dashboard` なのに状態サマリと確認アクションがない、`html-deck` なのにキーボード操作がない）。
+  - 印刷時の改ページ・幅収まり規則が欠けている（見出しの `break-after: avoid`、カード・図表・表行の `break-inside: avoid`、`print-color-adjust: exact`、`<pre>` がある場合の `white-space: pre-wrap`、表がある場合の `thead { display: table-header-group; }`）。
+  - `html-deck` でスマホ幅（`768px` 以下）でも固定の `16:9` 高さを維持しており、文字切れや縦あふれが起きる。
+  - 図解 `<svg>` に `viewBox` がない、または固定幅でスマホ幅（`375px`〜`390px`）や A4 幅からはみ出している。
 
 ---
 

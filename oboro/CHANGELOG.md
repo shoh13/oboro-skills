@@ -2,6 +2,18 @@
 
 oboro プラグインの版ごとの変更です。版は `.claude-plugin/plugin.json` と `.codex-plugin/plugin.json` の `version` で、0.15.0 から記録します。
 
+## 0.20.0
+
+### 追加・変更
+
+- `shitate` のレスポンシブ設計（デスクトップ `1280px`・タブレット `768px`・スマホ `375px`〜`390px`）と A4 PDF 印刷設計（文書系は A4 縦、スライド系 `html-deck` は A4 横）の規範および CSS テンプレートを整備しました（`SKILL.md`・`references/base-identity.md`・`references/critique-rubric.md`・4 プレイブック）。
+  - `<meta name="viewport">`、`@media screen` 限定ブレークポイント、`.table-wrap` 横スクロール／`data-label` 縦積み、`<pre>` の画面横スクロールと印刷折り返し、`thead` 各ページ再掲、`print-color-adjust: exact`、見出し孤立とカード途中分断を防ぐ改ページ規則、`html-deck` のスマホ縦流れカード切替と A4 横 1 スライド 1 ページ印刷を標準化しました。
+- `shitate/scripts/probe_layout.js` と `shitate/scripts/qa_check.py` の自動 QA を拡充しました。
+  - 静的検査で `viewport` メタ、`@page` の A4 サイズ・向き整合、カンマ区切りや CSS Level 4 記法を含む `screen` 未指定の上限幅メディアクエリを検知します。
+  - Playwright 実行時に `desktop-1280`・`tablet-768`・`mobile-390`・`mobile-375`・`print-a4-*` の 5 ビューポートを計測し、要素のはみ出し（`html, body { overflow-x: hidden; }` 下のテキスト見切れ含む）・印刷時見切れ・非 SVG テキスト重なり・印刷時画面 UI 残存・実 A4 PDF の寸法とスライド枚数一致を検証します（`.table-wrap` 等の非 `html`/`body` 横スクロール枠内は画面表示で偽陽性にしません）。`--pdf <dir>` で生成 PDF を保存できます。
+  - `orca` ドライバへフォールバックしたときは現在ビューポートのみ実測した状態として `PARTIAL_BROWSER_ONLY`（終了コード 2・未計測項目の警告付き）を返し、スマホ幅や A4 PDF 未検証のまま PASS 扱いにしない設計にしました。
+- フィクスチャ `scripts/fixtures/visual-explainer-sample.html` を更新し、A4 横・スマホ対応の `scripts/fixtures/html-deck-sample.html` と単体・Playwright 結合試験（`scripts/test_shitate_scripts.py`）を追加しました。
+
 ## 0.19.0
 
 ### 追加

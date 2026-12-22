@@ -1497,6 +1497,9 @@
         } else if (data.verdict === 'UNVERIFIED_STATIC_ONLY') {
           badge.className = 'badge badge-warn';
           badge.textContent = 'QA: 静的のみOK';
+        } else if (data.verdict === 'PARTIAL_BROWSER_ONLY') {
+          badge.className = 'badge badge-warn';
+          badge.textContent = `QA: 一部幅のみOK (${data.driver})`;
         } else {
           badge.className = 'badge badge-err';
           badge.textContent = `QA: FAIL (${vcount}件)`;
