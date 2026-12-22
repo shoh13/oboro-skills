@@ -4,6 +4,7 @@
 
 - **既定テーマ**：`editorial-quiet`（数値・仕様要件の厳密比較なら `swiss-technical`）
 - **`data-doc-type`**：`decision-sheet`
+- **印刷用紙**：A4 縦（`@page { size: A4 portrait; margin: 14mm 14mm 16mm; }`）
 
 ## 読者と目的
 
@@ -37,5 +38,6 @@
 ## 完了条件
 
 - 意思決定の問い、比較軸、各選択肢の具体根拠、不採用案の却下理由、前提・留保がすべて揃っている。
-- 比較マトリクスが 390px 狭幅と A4 縦印刷の双方で横はみ出し・文字潰れを起こさない。
+- 比較マトリクスがスマホ幅（`375px`〜`390px`：`data-label` 縦積みまたは `.table-wrap` 内横スクロール）、タブレット（`768px`）、A4 縦印刷のすべてで横はみ出し・文字潰れを起こさない。
+- A4 縦印刷時に `thead { display: table-header-group; }` と `tr { break-inside: avoid; }` が働き、`print-color-adjust: exact` により推奨列の淡色背景と左アクセント線が白飛びしない。
 - 推奨案のトレードオフ（欠点やリスク）が必ず明記されている。

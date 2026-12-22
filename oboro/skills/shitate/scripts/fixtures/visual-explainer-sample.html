@@ -9,8 +9,8 @@
       --container-max: 68rem;
       --rail-width: 15.25rem;
       --measure-prose: 42rem;
-      --gutter-page: clamp(1.25rem, 4vw, 3.25rem);
-      --gutter-grid: clamp(1.5rem, 4vw, 3.25rem);
+      --gutter-page: clamp(1rem, 4vw, 3.25rem);
+      --gutter-grid: clamp(1.25rem, 4vw, 3.25rem);
 
       --space-2xs: 0.25rem;
       --space-xs: 0.5rem;
@@ -63,6 +63,22 @@
     }
 
     *, *::before, *::after { box-sizing: border-box; }
+    img, svg { max-width: 100%; height: auto; }
+    code { font-family: var(--font-mono); overflow-wrap: anywhere; }
+    pre {
+      max-width: 100%;
+      overflow-x: auto;
+      margin: var(--space-md) 0 0;
+      padding: var(--space-sm) var(--space-md);
+      background: var(--surface-code);
+      border: 1px solid var(--border-subtle);
+      border-radius: var(--radius);
+      font-family: var(--font-mono);
+      font-size: var(--text-sm);
+      line-height: 1.6;
+      color: var(--ink-primary);
+    }
+    .table-wrap { width: 100%; overflow-x: auto; }
 
     html, body {
       margin: 0;
@@ -389,6 +405,9 @@
       .kpi-grid {
         grid-template-columns: 1fr;
       }
+      .diagram-frame {
+        padding: var(--space-sm);
+      }
       .compare-table thead {
         display: none;
       }
@@ -430,23 +449,76 @@
       :root {
         --surface-page: #FFFFFF;
         --surface-elevated: #FFFFFF;
+        --rail-width: 11.5rem;
+        --space-sm: 0.65rem;
+        --space-md: 1rem;
+        --space-lg: 1.4rem;
+        --space-section: 1.35rem;
       }
-      .toc {
-        display: none;
+      html, body {
+        background: var(--surface-page);
+        print-color-adjust: exact;
+        -webkit-print-color-adjust: exact;
+      }
+      .toc, .no-print {
+        display: none !important;
       }
       .doc-shell {
         padding: 0;
         max-width: none;
       }
-      h2, h3 {
+      h1, h2, h3, h4, .section-head-wide {
         break-after: avoid;
+        page-break-after: avoid;
+        break-inside: avoid;
+        page-break-inside: avoid;
       }
+      .section-rail {
+        break-inside: avoid;
+        page-break-inside: avoid;
+      }
+      p, li {
+        orphans: 3;
+        widows: 3;
+      }
+      .conclusion-box,
       .kpi-cell,
       .diagram-frame,
       .ledger-list li,
       .caution-item,
-      .compare-table tr {
+      .compare-table tr,
+      pre {
         break-inside: avoid;
+        page-break-inside: avoid;
+      }
+      .kpi-grid {
+        background: transparent;
+        gap: 0;
+        border: none;
+        border-top: 1px solid var(--border-subtle);
+        border-left: 1px solid var(--border-subtle);
+      }
+      .kpi-cell {
+        border-right: 1px solid var(--border-subtle);
+        border-bottom: 1px solid var(--border-subtle);
+      }
+      .table-wrap {
+        overflow: visible;
+      }
+      table {
+        width: 100%;
+        max-width: 100%;
+      }
+      thead {
+        display: table-header-group;
+      }
+      th, td {
+        overflow-wrap: anywhere;
+      }
+      pre {
+        white-space: pre-wrap;
+        overflow-wrap: anywhere;
+        overflow: visible;
       }
     }
   </style>
@@ -590,6 +662,7 @@
             </tr>
           </tbody>
         </table>
+        <pre><code>cache_policy = { edge_ttl_sec: 30, edge_max_bytes: 204800, redis_ttl_sec: 600, ttl_jitter_ratio: 0.10, fallback: "postgresql_read_replica" }</code></pre>
       </div>
     </section>
 

@@ -19,11 +19,13 @@ SCRIPTS_DIR = Path(__file__).resolve().parent
 if str(SCRIPTS_DIR) not in sys.path:
     sys.path.insert(0, str(SCRIPTS_DIR))
 
+import qa_check  # noqa: E402
 import workbench_io  # noqa: E402
 
 QA_SCRIPT = SCRIPTS_DIR / "qa_check.py"
 REFLEXION_SCRIPT = SCRIPTS_DIR / "reflexion.py"
 FIXTURE_HTML = SCRIPTS_DIR / "fixtures" / "visual-explainer-sample.html"
+DECK_FIXTURE_HTML = SCRIPTS_DIR / "fixtures" / "html-deck-sample.html"
 EXPECTED_LAYER2_TOKENS = (
     "--surface-page",
     "--surface-elevated",
@@ -68,6 +70,7 @@ VALID_HTML = """<!DOCTYPE html>
 <html lang="ja">
 <head>
   <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <title>Test Doc</title>
   <style>
     :root {
@@ -92,6 +95,10 @@ VALID_HTML = """<!DOCTYPE html>
     }
     @media screen and (max-width: 680px) {
       .grid { display: block; }
+    }
+    @page {
+      size: A4 portrait;
+      margin: 14mm 14mm 16mm;
     }
     @media print {
       :root { --surface-page: #FFFFFF; }
@@ -186,6 +193,91 @@ class QaCheckTest(unittest.TestCase):
         self.assertTrue(data["static"]["hasArticleContract"])
         self.assertEqual(data["static"]["sectionCount"], 4)
         self.assertTrue(data["static"]["manifestValid"])
+        self.assertTrue(data["static"]["hasViewportMeta"])
+        self.assertTrue(data["static"]["hasPageRule"])
+        self.assertEqual(data["static"]["expectedPageOrientation"], "portrait")
+        self.assertTrue(data["static"]["pageOrientationValid"])
+
+    def test_fixture_html_deck_static_returns_unverified_code_2(self):
+        code, out, err = _run_qa(DECK_FIXTURE_HTML, "--driver", "static", "--json")
+        self.assertEqual(code, 2, err)
+        data = json.loads(out)
+        self.assertEqual(data["verdict"], "UNVERIFIED_STATIC_ONLY")
+        self.assertEqual(data["violations"], [])
+        self.assertEqual(data["static"]["docType"], "html-deck")
+        self.assertEqual(data["static"]["expectedPageOrientation"], "landscape")
+        self.assertTrue(data["static"]["pageOrientationValid"])
+        self.assertEqual(data["static"]["sectionCount"], 4)
+
+    def test_missing_viewport_meta_and_page_rule_fail(self):
+        bad = VALID_HTML.replace(
+            '<meta name="viewport" content="width=device-width, initial-scale=1.0">', ""
+        ).replace("@page {\n      size: A4 portrait;\n      margin: 14mm 14mm 16mm;\n    }", "")
+        code, out, _ = self.run_qa(bad, "--driver", "static", "--json")
+        self.assertEqual(code, 1)
+        data = json.loads(out)
+        self.assertFalse(data["static"]["hasViewportMeta"])
+        self.assertFalse(data["static"]["hasPageRule"])
+        self.assertTrue(any("viewport" in v for v in data["violations"]))
+        self.assertTrue(any("@page" in v for v in data["violations"]))
+
+    def test_wrong_page_orientation_and_level4_unscoped_media_fail(self):
+        # Document playbook with landscape @page + unscoped range query
+        bad_doc = VALID_HTML.replace("size: A4 portrait;", "size: A4 landscape;").replace(
+            "@media screen and (max-width: 680px)", "@media (width <= 680px)"
+        )
+        code, out, _ = self.run_qa(bad_doc, "--driver", "static", "--json")
+        self.assertEqual(code, 1)
+        data = json.loads(out)
+        self.assertFalse(data["static"]["pageOrientationValid"])
+        self.assertTrue(data["static"]["unscopedMobileMediaQueries"])
+
+        # html-deck with portrait @page
+        bad_deck = VALID_HTML.replace('data-doc-type="visual-explainer"', 'data-doc-type="html-deck"').replace(
+            '"docType": "visual-explainer"', '"docType": "html-deck"'
+        )
+        code, out, _ = self.run_qa(bad_deck, "--driver", "static", "--json")
+        self.assertEqual(code, 1)
+        data = json.loads(out)
+        self.assertEqual(data["static"]["expectedPageOrientation"], "landscape")
+        self.assertFalse(data["static"]["pageOrientationValid"])
+
+    def test_inspect_pdf_bytes_validates_a4_size_orientation_and_slide_count(self):
+        portrait_pdf = (
+            b"%PDF-1.4\n"
+            + b"1 0 obj << /Type /Page /MediaBox [0 0 594.96 841.92] >> endobj\n"
+            + b"2 0 obj << /Type /Page /MediaBox [0 0 594.96 841.92] >> endobj\n"
+            + b" " * 80
+        )
+        ok_p = qa_check.inspect_pdf_bytes(portrait_pdf, expected_orientation="portrait")
+        self.assertTrue(ok_p["validPdfHeader"])
+        self.assertEqual(ok_p["pageCount"], 2)
+        self.assertTrue(ok_p["a4SizeValid"])
+        self.assertTrue(ok_p["orientationValid"])
+
+        wrong_orient = qa_check.inspect_pdf_bytes(portrait_pdf, expected_orientation="landscape")
+        self.assertTrue(wrong_orient["a4SizeValid"])
+        self.assertFalse(wrong_orient["orientationValid"])
+
+        landscape_pdf = (
+            b"%PDF-1.4\n"
+            + b"1 0 obj << /Type /Page /MediaBox [0 0 841.92 594.96] >> endobj\n"
+            + b"2 0 obj << /Type /Page /MediaBox [0 0 841.92 594.96] >> endobj\n"
+            + b"3 0 obj << /Type /Page /MediaBox [0 0 841.92 594.96] >> endobj\n"
+            + b" " * 80
+        )
+        ok_l = qa_check.inspect_pdf_bytes(landscape_pdf, expected_orientation="landscape", expected_slide_count=3)
+        self.assertTrue(ok_l["a4SizeValid"])
+        self.assertTrue(ok_l["orientationValid"])
+        self.assertTrue(ok_l["slidePageCountMatch"])
+
+        mismatch_l = qa_check.inspect_pdf_bytes(landscape_pdf, expected_orientation="landscape", expected_slide_count=2)
+        self.assertFalse(mismatch_l["slidePageCountMatch"])
+
+        letter_pdf = b"%PDF-1.4\n1 0 obj << /Type /Page /MediaBox [0 0 612 792] >> endobj\n" + b" " * 80
+        bad_size = qa_check.inspect_pdf_bytes(letter_pdf, expected_orientation="portrait")
+        self.assertFalse(bad_size["a4SizeValid"])
+        self.assertFalse(bad_size["orientationValid"])
 
 
 @unittest.skipUnless(_has_playwright(), "playwright not installed")
@@ -197,10 +289,18 @@ class PlaywrightQaTest(unittest.TestCase):
     def tearDown(self):
         self._tmp.cleanup()
 
-    def test_fixture_passes_playwright_desktop_and_mobile(self):
+    def test_fixture_passes_playwright_responsive_and_a4_portrait_pdf(self):
         shot_dir = self.tmp / "shots"
+        pdf_dir = self.tmp / "pdfs"
         code, out, err = _run_qa(
-            FIXTURE_HTML, "--driver", "playwright", "--screenshot", str(shot_dir), "--json"
+            FIXTURE_HTML,
+            "--driver",
+            "playwright",
+            "--screenshot",
+            str(shot_dir),
+            "--pdf",
+            str(pdf_dir),
+            "--json",
         )
         self.assertEqual(code, 0, f"{err}\n{out}")
         data = json.loads(out)
@@ -208,16 +308,71 @@ class PlaywrightQaTest(unittest.TestCase):
         self.assertEqual(data["driver"], "playwright")
         self.assertEqual(data["violations"], [])
         runs = {r["viewportLabel"]: r for r in data["browser"]}
-        self.assertEqual(set(runs), {"desktop-1280", "mobile-390"})
+        self.assertEqual(
+            set(runs),
+            {"desktop-1280", "tablet-768", "mobile-390", "mobile-375", "print-a4-portrait"},
+        )
         self.assertEqual(runs["desktop-1280"]["scrollWidth"], 1280)
+        self.assertEqual(runs["tablet-768"]["scrollWidth"], 768)
         self.assertEqual(runs["mobile-390"]["scrollWidth"], 390)
+        self.assertEqual(runs["mobile-375"]["scrollWidth"], 375)
+        self.assertEqual(runs["print-a4-portrait"]["mediaType"], "print")
+        self.assertFalse(runs["print-a4-portrait"]["horizontalOverflow"])
         for run in runs.values():
             self.assertGreaterEqual(run["bodyContrast"], 4.5)
             self.assertEqual(run["tinyTextCount"], 0)
             self.assertEqual(run["svgIssueCount"], 0)
+            self.assertEqual(run["overflowElementCount"], 0)
+            self.assertEqual(run["textOverlapCount"], 0)
             shot = Path(run["screenshot"])
             self.assertTrue(shot.is_file(), f"missing screenshot: {shot}")
             self.assertGreater(shot.stat().st_size, 0)
+
+        pdf = data["pdf"]
+        self.assertTrue(pdf["validPdfHeader"])
+        self.assertTrue(pdf["a4SizeValid"])
+        self.assertTrue(pdf["orientationValid"])
+        self.assertEqual(pdf["expectedOrientation"], "portrait")
+        self.assertGreaterEqual(pdf["pageCount"], 1)
+        pdf_path = Path(pdf["path"])
+        self.assertTrue(pdf_path.is_file())
+        self.assertGreater(pdf_path.stat().st_size, 1000)
+
+    def test_html_deck_passes_playwright_responsive_and_a4_landscape_pdf(self):
+        pdf_dir = self.tmp / "deck-pdfs"
+        code, out, err = _run_qa(
+            DECK_FIXTURE_HTML,
+            "--driver",
+            "playwright",
+            "--pdf",
+            str(pdf_dir),
+            "--json",
+        )
+        self.assertEqual(code, 0, f"{err}\n{out}")
+        data = json.loads(out)
+        self.assertEqual(data["verdict"], "PASS")
+        self.assertEqual(data["violations"], [])
+        runs = {r["viewportLabel"]: r for r in data["browser"]}
+        self.assertEqual(
+            set(runs),
+            {"desktop-1280", "tablet-768", "mobile-390", "mobile-375", "print-a4-landscape"},
+        )
+        self.assertEqual(runs["print-a4-landscape"]["hiddenSlidesInPrint"], [])
+        self.assertEqual(runs["print-a4-landscape"]["printVisibleControls"], [])
+        for run in runs.values():
+            self.assertFalse(run["horizontalOverflow"])
+            self.assertEqual(run["deckOverflowSlides"], [])
+            self.assertEqual(run["overflowElementCount"], 0)
+            self.assertEqual(run["textOverlapCount"], 0)
+            self.assertEqual(run["svgIssueCount"], 0)
+
+        pdf = data["pdf"]
+        self.assertTrue(pdf["a4SizeValid"])
+        self.assertTrue(pdf["orientationValid"])
+        self.assertEqual(pdf["expectedOrientation"], "landscape")
+        self.assertEqual(pdf["pageCount"], 4)
+        self.assertTrue(pdf["slidePageCountMatch"])
+        self.assertTrue(Path(pdf["path"]).is_file())
 
     def test_mobile_overflow_fails_playwright(self):
         mutated = self.tmp / "overflow.html"
@@ -233,6 +388,54 @@ class PlaywrightQaTest(unittest.TestCase):
         self.assertEqual(data["verdict"], "FAIL")
         self.assertTrue(
             any("[mobile-390]" in v and "オーバーフロー" in v for v in data["violations"]),
+            data["violations"],
+        )
+        self.assertTrue(
+            any("[mobile-375]" in v and "オーバーフロー" in v for v in data["violations"]),
+            data["violations"],
+        )
+        self.assertTrue(
+            any("[print-a4-portrait]" in v and "オーバーフロー" in v for v in data["violations"]),
+            data["violations"],
+        )
+
+    def test_print_pre_clipping_and_visible_toc_fail_playwright(self):
+        mutated = self.tmp / "print-broken.html"
+        html = (
+            FIXTURE_HTML.read_text(encoding="utf-8")
+            .replace("white-space: pre-wrap;", "white-space: pre;")
+            .replace("overflow: visible;", "overflow: hidden;")
+            .replace(".toc, .no-print {\n        display: none !important;\n      }", "")
+        )
+        mutated.write_text(html, encoding="utf-8")
+        code, out, err = _run_qa(mutated, "--driver", "playwright", "--json")
+        self.assertEqual(code, 1, f"{err}\n{out}")
+        data = json.loads(out)
+        self.assertEqual(data["verdict"], "FAIL")
+        self.assertTrue(
+            any("[print-a4-portrait]" in v and "印刷時見切れ" in v for v in data["violations"]),
+            data["violations"],
+        )
+        self.assertTrue(
+            any("[print-a4-portrait]" in v and "非表示にすべき画面UI" in v for v in data["violations"]),
+            data["violations"],
+        )
+
+    def test_non_svg_text_overlap_fails_playwright(self):
+        mutated = self.tmp / "text-overlap.html"
+        html = FIXTURE_HTML.read_text(encoding="utf-8").replace(
+            "</article>",
+            '<div style="position:relative;"><p style="margin:0;">上段テキスト</p>'
+            '<p style="margin-top:-20px;">重なるテキスト</p></div></article>',
+            1,
+        )
+        mutated.write_text(html, encoding="utf-8")
+        code, out, err = _run_qa(mutated, "--driver", "playwright", "--json")
+        self.assertEqual(code, 1, f"{err}\n{out}")
+        data = json.loads(out)
+        self.assertEqual(data["verdict"], "FAIL")
+        self.assertTrue(
+            any("テキスト/要素の重なり" in v for v in data["violations"]),
             data["violations"],
         )
 

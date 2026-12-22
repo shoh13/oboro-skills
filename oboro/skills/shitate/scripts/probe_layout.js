@@ -2,6 +2,7 @@
   const vw = document.documentElement.clientWidth;
   const sw = document.documentElement.scrollWidth;
   const horizontalOverflow = sw > vw + 1;
+  const mediaType = (window.matchMedia && window.matchMedia('print').matches) ? 'print' : 'screen';
 
   // 1. Offline self-containment: disallow external http(s) / protocol-relative resources
   const externalUrls = [];
@@ -67,7 +68,7 @@
 
   // 4. Minimum readable font size
   const tinyText = [];
-  document.querySelectorAll('p, li, td, th, dd, dt, blockquote').forEach(el => {
+  document.querySelectorAll('p, li, td, th, dd, dt, blockquote, pre').forEach(el => {
     const style = getComputedStyle(el);
     if (style.display === 'none' || style.visibility === 'hidden') return;
     const rect = el.getBoundingClientRect();
@@ -78,7 +79,7 @@
     }
   });
 
-  // 5. Inline SVG layout invariants (bounds, text overlap, and <text> vs parent <rect> contact)
+  // 5. Inline SVG layout invariants (bounds, viewBox, text overlap, and <text> vs parent <rect> contact)
   const svgIssues = [];
   document.querySelectorAll('svg').forEach((svg, idx) => {
     const style = getComputedStyle(svg);
@@ -87,6 +88,17 @@
     if (sRect.width === 0 || sRect.height === 0) {
       svgIssues.push({ svg: idx, issue: 'zero-size' });
       return;
+    }
+    if (sRect.right > vw + 2 || sRect.left < -2) {
+      svgIssues.push({
+        svg: idx,
+        issue: 'svg-overflow-viewport',
+        right: Math.round(sRect.right),
+        viewportWidth: vw,
+      });
+    }
+    if (!svg.getAttribute('viewBox') && (sRect.width > 48 || svg.querySelectorAll('text').length > 0)) {
+      svgIssues.push({ svg: idx, issue: 'missing-viewbox' });
     }
 
     const texts = [...svg.querySelectorAll('text')].map(t => ({
@@ -146,15 +158,84 @@
     });
   });
 
-  // 6. Slide overflow check for html-deck
+  // 6. Element-level overflow and print clipping (tables, code blocks, frames, media)
+  const overflowElements = [];
+  document.querySelectorAll('table, pre, .table-wrap, .diagram-frame, img, svg').forEach(el => {
+    const style = getComputedStyle(el);
+    if (style.display === 'none' || style.visibility === 'hidden') return;
+    const rect = el.getBoundingClientRect();
+    if (rect.width === 0 || rect.height === 0) return;
+    const descriptor = el.tagName.toLowerCase() + (el.className && typeof el.className === 'string' && el.className.trim() ? '.' + el.className.trim().split(/\s+/)[0] : '');
+    if (rect.right > vw + 2 || rect.left < -2) {
+      overflowElements.push({
+        element: descriptor,
+        issue: 'exceeds-viewport',
+        right: Math.round(rect.right),
+        viewportWidth: vw,
+      });
+    }
+    if (mediaType === 'print' && el.matches('pre, table, .table-wrap') && el.scrollWidth > el.clientWidth + 2) {
+      overflowElements.push({
+        element: descriptor,
+        issue: 'clipped-in-print',
+        scrollWidth: el.scrollWidth,
+        clientWidth: el.clientWidth,
+      });
+    }
+  });
+
+  // 7. Non-SVG text/block overlap detection
+  const textOverlaps = [];
+  const blockNodes = [];
+  document.querySelectorAll('h1, h2, h3, h4, p, li, .kpi-cell, .caution-item, .conclusion-box, td, th, pre').forEach(el => {
+    if (el.closest('.deck-controls, svg')) return;
+    const style = getComputedStyle(el);
+    if (style.display === 'none' || style.visibility === 'hidden') return;
+    const rect = el.getBoundingClientRect();
+    if (rect.width <= 1 || rect.height <= 1) return;
+    const text = (el.textContent || '').trim().replace(/\s+/g, ' ').slice(0, 28);
+    if (!text) return;
+    blockNodes.push({ el, rect, text });
+  });
+  for (let i = 0; i < blockNodes.length && textOverlaps.length < 12; i++) {
+    for (let j = i + 1; j < blockNodes.length && textOverlaps.length < 12; j++) {
+      const a = blockNodes[i];
+      const b = blockNodes[j];
+      if (a.el.contains(b.el) || b.el.contains(a.el)) continue;
+      const ox = Math.min(a.rect.right, b.rect.right) - Math.max(a.rect.left, b.rect.left);
+      const oy = Math.min(a.rect.bottom, b.rect.bottom) - Math.max(a.rect.top, b.rect.top);
+      if (ox > 4 && oy > 4) {
+        textOverlaps.push({
+          a: a.text,
+          b: b.text,
+          ox: Math.round(ox),
+          oy: Math.round(oy),
+        });
+      }
+    }
+  }
+
+  // 8. Slide overflow & print visibility checks for html-deck and print controls
   const deckOverflowSlides = [];
+  const hiddenSlidesInPrint = [];
+  const slides = docType === 'html-deck'
+    ? [...document.querySelectorAll('.slide, section[data-slide-index]')]
+    : [];
+  const slideCount = slides.length;
   if (docType === 'html-deck') {
-    document.querySelectorAll('.slide, section[data-slide-index]').forEach((slide, idx) => {
+    slides.forEach((slide, idx) => {
+      const slideId = slide.getAttribute('data-section-id') || `slide-${idx + 1}`;
       const style = getComputedStyle(slide);
-      if (style.display === 'none') return;
+      const rect = slide.getBoundingClientRect();
+      if (style.display === 'none' || style.visibility === 'hidden' || rect.width === 0 || rect.height === 0) {
+        if (mediaType === 'print') {
+          hiddenSlidesInPrint.push(slideId);
+        }
+        return;
+      }
       if (slide.scrollHeight > slide.clientHeight + 2 || slide.scrollWidth > slide.clientWidth + 2) {
         deckOverflowSlides.push({
-          slide: slide.getAttribute('data-section-id') || `slide-${idx + 1}`,
+          slide: slideId,
           scrollHeight: slide.scrollHeight,
           clientHeight: slide.clientHeight,
           scrollWidth: slide.scrollWidth,
@@ -164,10 +245,24 @@
     });
   }
 
-  // 7. WCAG 2.2 body contrast ratio
+  const printVisibleControls = [];
+  if (mediaType === 'print') {
+    document.querySelectorAll('.toc, .deck-controls, .filter-bar, .no-print').forEach(el => {
+      const style = getComputedStyle(el);
+      const rect = el.getBoundingClientRect();
+      if (style.display !== 'none' && style.visibility !== 'hidden' && rect.width > 0 && rect.height > 0) {
+        const label = el.tagName.toLowerCase() + (el.className && typeof el.className === 'string' && el.className.trim() ? '.' + el.className.trim().split(/\s+/)[0] : '');
+        printVisibleControls.push(label);
+      }
+    });
+  }
+
+  // 9. WCAG 2.2 body contrast ratio (ignore fully transparent backgrounds)
   function parseRgb(str) {
-    const m = (str || '').match(/rgba?\((\d+),\s*(\d+),\s*(\d+)/);
-    return m ? [+m[1], +m[2], +m[3]] : null;
+    const m = (str || '').match(/rgba?\(\s*(\d+)\s*,\s*(\d+)\s*,\s*(\d+)(?:\s*[,/]\s*([0-9.]+))?\s*\)/);
+    if (!m) return null;
+    if (m[4] !== undefined && parseFloat(m[4]) === 0) return null;
+    return [+m[1], +m[2], +m[3]];
   }
   function lum([r, g, b]) {
     return [r, g, b]
@@ -184,11 +279,13 @@
     return +((Math.max(l1, l2) + 0.05) / (Math.min(l1, l2) + 0.05)).toFixed(2);
   }
   const bodyBg = parseRgb(getComputedStyle(document.body).backgroundColor) ||
-    parseRgb(getComputedStyle(document.documentElement).backgroundColor);
+    parseRgb(getComputedStyle(document.documentElement).backgroundColor) ||
+    [255, 255, 255];
   const bodyInk = parseRgb(getComputedStyle(document.body).color);
   const bodyContrast = ratio(bodyInk, bodyBg);
 
   return {
+    mediaType,
     viewportWidth: vw,
     scrollWidth: sw,
     horizontalOverflow,
@@ -197,6 +294,7 @@
     docType,
     theme,
     sectionCount: sections.length,
+    slideCount,
     duplicateSectionIds,
     manifestValid,
     missingTokens,
@@ -204,7 +302,13 @@
     tinyText: tinyText.slice(0, 10),
     svgIssueCount: svgIssues.length,
     svgIssues: svgIssues.slice(0, 12),
+    overflowElementCount: overflowElements.length,
+    overflowElements: overflowElements.slice(0, 12),
+    textOverlapCount: textOverlaps.length,
+    textOverlaps: textOverlaps.slice(0, 12),
     deckOverflowSlides,
+    hiddenSlidesInPrint,
+    printVisibleControls,
     bodyContrast,
   };
 })();

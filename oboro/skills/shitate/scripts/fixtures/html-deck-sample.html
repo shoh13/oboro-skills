@@ -1,0 +1,597 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>読取キャッシュ基盤 設計レビュー</title>
+  <style>
+    :root {
+      --container-max: 70rem;
+      --rail-width: 15.25rem;
+      --measure-prose: 42rem;
+      --gutter-page: clamp(1rem, 3vw, 2.5rem);
+      --gutter-grid: clamp(1.25rem, 3vw, 2.5rem);
+
+      --space-2xs: 0.25rem;
+      --space-xs: 0.5rem;
+      --space-sm: 0.875rem;
+      --space-md: 1.5rem;
+      --space-lg: 2.25rem;
+      --space-xl: 3.5rem;
+      --space-section: 2rem;
+
+      --text-xs: 0.8125rem;
+      --text-sm: 0.9375rem;
+      --text-base: 1.0625rem;
+      --text-md: 1.125rem;
+      --text-lg: clamp(1.25rem, 2.2vw, 1.55rem);
+      --text-xl: clamp(1.5rem, 3.2vw, 2.25rem);
+      --text-kpi: clamp(1.75rem, 3vw, 2.5rem);
+
+      --leading-tight: 1.3;
+      --leading-snug: 1.5;
+      --leading-body: 1.72;
+      --tracking-label: 0.08em;
+      --tracking-display: -0.015em;
+
+      --surface-page: #F7F7F5;
+      --surface-elevated: #FFFFFF;
+      --surface-subtle: #EFEFEB;
+      --surface-code: #F2F2EE;
+
+      --ink-primary: #111214;
+      --ink-secondary: #2E3138;
+      --ink-muted: #52565E;
+      --ink-inverse: #FFFFFF;
+
+      --accent: #C41E16;
+      --accent-soft: #FDF3F2;
+
+      --status-positive: #1F573C;
+      --status-positive-soft: #ECF5F0;
+      --status-caution: #8A3A12;
+      --status-caution-soft: #FBF1EB;
+
+      --border-subtle: #D2D4D8;
+      --border-strong: #111214;
+      --border-ink: #111214;
+      --radius: 0px;
+
+      --font-display: "Helvetica Neue", Arial, "Hiragino Kaku Gothic ProN", "Hiragino Sans", "BIZ UDPGothic", "Yu Gothic Medium", "Yu Gothic", sans-serif;
+      --font-body: "Hiragino Sans", "Hiragino Kaku Gothic ProN", "BIZ UDPGothic", "Yu Gothic Medium", "Yu Gothic", -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+      --font-mono: "SF Mono", "Menlo", "Monaco", "Consolas", "BIZ UDGothic", ui-monospace, monospace;
+    }
+
+    *, *::before, *::after { box-sizing: border-box; }
+    img, svg { max-width: 100%; height: auto; }
+    code { font-family: var(--font-mono); overflow-wrap: anywhere; }
+
+    html, body {
+      margin: 0;
+      padding: 0;
+      background: var(--surface-page);
+      color: var(--ink-primary);
+      font-family: var(--font-body);
+      font-size: var(--text-base);
+      line-height: var(--leading-body);
+      line-break: strict;
+      word-break: normal;
+      overflow-wrap: anywhere;
+      hanging-punctuation: allow-end;
+      font-feature-settings: "palt" 0;
+    }
+
+    .deck-shell {
+      max-width: var(--container-max);
+      margin: 0 auto;
+      padding: var(--space-md) var(--gutter-page) var(--space-lg);
+      display: flex;
+      flex-direction: column;
+      gap: var(--space-lg);
+      align-items: center;
+    }
+
+    .slide {
+      width: min(92vw, 1080px);
+      aspect-ratio: 16 / 9;
+      background: var(--surface-elevated);
+      border: 1px solid var(--border-subtle);
+      border-top: 4px solid var(--border-ink);
+      padding: clamp(1.25rem, 3.2vw, 2.75rem);
+      display: flex;
+      flex-direction: column;
+      justify-content: space-between;
+      gap: var(--space-sm);
+      overflow: hidden;
+    }
+
+    .deck-shell.is-present .slide {
+      display: none;
+    }
+
+    .deck-shell.is-present .slide.is-active {
+      display: flex;
+    }
+
+    .slide-kicker {
+      margin: 0 0 var(--space-xs);
+      font-family: var(--font-mono);
+      font-size: var(--text-xs);
+      letter-spacing: var(--tracking-label);
+      text-transform: uppercase;
+      color: var(--accent);
+      font-weight: 700;
+    }
+
+    h1, h2, h3 {
+      margin: 0;
+      font-family: var(--font-display);
+      font-feature-settings: "palt" 1;
+      text-wrap: balance;
+      letter-spacing: var(--tracking-display);
+      line-height: var(--leading-tight);
+      color: var(--ink-primary);
+    }
+
+    .slide-cover-title {
+      font-size: clamp(1.75rem, 3.8vw, 2.8rem);
+      margin-bottom: var(--space-sm);
+    }
+
+    .slide-title {
+      font-size: var(--text-xl);
+      margin-bottom: var(--space-xs);
+    }
+
+    .slide-lead {
+      margin: 0;
+      max-width: 44rem;
+      font-size: var(--text-md);
+      color: var(--ink-secondary);
+      line-height: var(--leading-snug);
+    }
+
+    .slide-body {
+      flex: 1 1 auto;
+      display: flex;
+      flex-direction: column;
+      justify-content: center;
+      gap: var(--space-md);
+      min-height: 0;
+    }
+
+    .slide-footer {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      gap: var(--space-sm);
+      padding-top: var(--space-xs);
+      border-top: 1px solid var(--border-subtle);
+      font-family: var(--font-mono);
+      font-size: var(--text-xs);
+      color: var(--ink-muted);
+      font-variant-numeric: tabular-nums;
+    }
+
+    .slide-footer span:last-child {
+      white-space: nowrap;
+      flex-shrink: 0;
+    }
+
+    .slide-kpis {
+      display: grid;
+      grid-template-columns: repeat(3, minmax(0, 1fr));
+      gap: 1px;
+      background: var(--border-subtle);
+      border: 1px solid var(--border-subtle);
+    }
+
+    .kpi-card {
+      background: var(--surface-elevated);
+      padding: var(--space-md);
+    }
+
+    .kpi-label {
+      display: block;
+      font-family: var(--font-mono);
+      font-size: var(--text-xs);
+      color: var(--ink-muted);
+      margin-bottom: var(--space-2xs);
+    }
+
+    .kpi-num {
+      display: block;
+      font-family: var(--font-display);
+      font-size: var(--text-kpi);
+      font-weight: 700;
+      font-variant-numeric: tabular-nums;
+      line-height: 1.15;
+      color: var(--ink-primary);
+    }
+
+    .kpi-desc {
+      margin: var(--space-xs) 0 0;
+      font-size: var(--text-sm);
+      color: var(--ink-secondary);
+    }
+
+    .slide-cols {
+      display: grid;
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+      gap: var(--space-md);
+    }
+
+    .slide-split {
+      display: grid;
+      grid-template-columns: minmax(0, 1.35fr) minmax(0, 1fr);
+      gap: var(--space-md);
+      align-items: center;
+    }
+
+    .panel {
+      background: var(--surface-subtle);
+      border: 1px solid var(--border-subtle);
+      border-left: 3px solid var(--border-strong);
+      padding: var(--space-md);
+      min-width: 0;
+    }
+
+    .panel--accent {
+      background: var(--accent-soft);
+      border-left-color: var(--accent);
+    }
+
+    .panel h3 {
+      font-size: var(--text-lg);
+      margin-bottom: var(--space-xs);
+    }
+
+    .panel p,
+    .panel li {
+      margin: 0;
+      font-size: var(--text-sm);
+      color: var(--ink-secondary);
+    }
+
+    .bullet-list {
+      margin: 0;
+      padding-left: 1.25rem;
+      display: grid;
+      gap: var(--space-xs);
+    }
+
+    .bullet-list li {
+      color: var(--ink-secondary);
+      font-size: var(--text-sm);
+    }
+
+    .bullet-list strong {
+      color: var(--ink-primary);
+    }
+
+    .svg-box {
+      background: var(--surface-subtle);
+      border: 1px solid var(--border-subtle);
+      padding: var(--space-sm);
+    }
+
+    .svg-box svg {
+      display: block;
+      width: 100%;
+      height: auto;
+    }
+
+    .deck-controls {
+      position: fixed;
+      left: 0;
+      right: 0;
+      bottom: 0;
+      background: var(--surface-elevated);
+      border-top: 1px solid var(--border-subtle);
+      padding: var(--space-xs) var(--gutter-page);
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      justify-content: space-between;
+      gap: var(--space-xs) var(--space-sm);
+      font-family: var(--font-mono);
+      font-size: var(--text-xs);
+      z-index: 10;
+    }
+
+    .deck-controls-group {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      gap: var(--space-xs);
+    }
+
+    .deck-btn {
+      background: var(--surface-subtle);
+      color: var(--ink-primary);
+      border: 1px solid var(--border-strong);
+      padding: 0.3rem 0.65rem;
+      font-family: var(--font-mono);
+      font-size: var(--text-xs);
+      cursor: pointer;
+    }
+
+    .deck-progress {
+      position: absolute;
+      top: 0;
+      left: 0;
+      height: 2px;
+      background: var(--accent);
+      width: 25%;
+    }
+
+    @media screen and (max-width: 768px) {
+      .deck-shell {
+        padding: var(--space-sm) var(--gutter-page) var(--space-md);
+        gap: var(--space-md);
+      }
+      .slide {
+        width: 100%;
+        aspect-ratio: auto;
+        height: auto;
+        min-height: auto;
+        padding: var(--space-md);
+      }
+      .slide-kpis,
+      .slide-cols,
+      .slide-split {
+        grid-template-columns: 1fr;
+      }
+      .deck-controls {
+        position: static;
+        padding: var(--space-xs) var(--gutter-page);
+      }
+    }
+
+    @page {
+      size: A4 landscape;
+      margin: 0;
+    }
+
+    @media print {
+      :root {
+        --surface-page: #FFFFFF;
+        --surface-elevated: #FFFFFF;
+      }
+      html, body {
+        margin: 0;
+        padding: 0;
+        background: var(--surface-page);
+        print-color-adjust: exact;
+        -webkit-print-color-adjust: exact;
+      }
+      .deck-shell {
+        max-width: none;
+        margin: 0;
+        padding: 0;
+        gap: 0;
+      }
+      .deck-controls, .no-print {
+        display: none !important;
+      }
+      .deck-shell.is-present .slide,
+      .slide {
+        display: flex !important;
+        width: 297mm;
+        height: 209.5mm;
+        max-width: 297mm;
+        max-height: 209.5mm;
+        aspect-ratio: auto;
+        margin: 0;
+        padding: 16mm 18mm 14mm;
+        border: none;
+        border-top: 4px solid var(--border-ink);
+        overflow: hidden;
+        break-after: page;
+        page-break-after: always;
+        break-inside: avoid;
+        page-break-inside: avoid;
+      }
+      .slide:last-of-type {
+        break-after: auto;
+        page-break-after: auto;
+      }
+    }
+  </style>
+</head>
+<body>
+  <article class="doc-shell deck-shell" data-doc-type="html-deck" data-theme="swiss-technical">
+    <section class="slide is-active" id="sec-01" data-section-id="sec-01" data-slide-index="1">
+      <div class="slide-body">
+        <p class="slide-kicker">ARCHITECTURE REVIEW · 01</p>
+        <h1 class="slide-cover-title">読取キャッシュ基盤の 3 段階設計</h1>
+        <p class="slide-lead">API p95 応答時間を 120ms 以内に収める構成と、運用リスクへの対策を 4 枚で共有します。</p>
+      </div>
+      <footer class="slide-footer">
+        <span>バックエンド基盤チーム · 2026-12-22</span>
+        <span>01 / 04</span>
+      </footer>
+    </section>
+
+    <section class="slide" id="sec-02" data-section-id="sec-02" data-slide-index="2">
+      <header>
+        <p class="slide-kicker">TARGETS &amp; BUDGETS · 02</p>
+        <h2 class="slide-title">3 つの数値制約で読取経路を設計する</h2>
+      </header>
+      <div class="slide-body">
+        <div class="slide-kpis">
+          <div class="kpi-card">
+            <span class="kpi-label">API P95 BUDGET</span>
+            <span class="kpi-num">120ms</span>
+            <p class="kpi-desc">読取 API 応答の上限目標</p>
+          </div>
+          <div class="kpi-card">
+            <span class="kpi-label">EDGE PAYLOAD</span>
+            <span class="kpi-num">200KB</span>
+            <p class="kpi-desc">TTL 30 秒のインメモリ上限</p>
+          </div>
+          <div class="kpi-card">
+            <span class="kpi-label">TTL JITTER</span>
+            <span class="kpi-num">±10%</span>
+            <p class="kpi-desc">同時失効による集中を分散</p>
+          </div>
+        </div>
+      </div>
+      <footer class="slide-footer">
+        <span>数値制約の要約</span>
+        <span>02 / 04</span>
+      </footer>
+    </section>
+
+    <section class="slide" id="sec-03" data-section-id="sec-03" data-slide-index="3">
+      <header>
+        <p class="slide-kicker">READ FLOW · 03</p>
+        <h2 class="slide-title">Edge → Redis → PostgreSQL の 3 段吸収</h2>
+      </header>
+      <div class="slide-body">
+        <div class="slide-split">
+          <div class="svg-box">
+            <svg viewBox="0 0 560 250" role="img" aria-label="3段階読取フロー図">
+              <g>
+                <rect x="20" y="16" width="520" height="58" fill="var(--surface-elevated)" stroke="var(--border-strong)" stroke-width="1.5" />
+                <text x="36" y="42" fill="var(--ink-primary)" font-size="15" font-weight="700">1. Edge メモリ（TTL 30 秒 / 上限 200KB）</text>
+                <text x="36" y="62" fill="var(--ink-muted)" font-size="13">最前段でホットキーを吸収</text>
+              </g>
+              <line x1="280" y1="74" x2="280" y2="96" stroke="var(--accent)" stroke-width="2" />
+              <g>
+                <rect x="20" y="96" width="520" height="58" fill="var(--surface-elevated)" stroke="var(--accent)" stroke-width="1.5" />
+                <text x="36" y="122" fill="var(--ink-primary)" font-size="15" font-weight="700">2. Redis 共有（TTL 10 分 / 非同期無効化）</text>
+                <text x="36" y="142" fill="var(--ink-muted)" font-size="13">インスタンス間の重複取得を抑制</text>
+              </g>
+              <line x1="280" y1="154" x2="280" y2="176" stroke="var(--accent)" stroke-width="2" />
+              <g>
+                <rect x="20" y="176" width="520" height="58" fill="var(--surface-subtle)" stroke="var(--border-strong)" stroke-width="1.5" />
+                <text x="36" y="202" fill="var(--ink-primary)" font-size="15" font-weight="700">3. PostgreSQL リードレプリカ</text>
+                <text x="36" y="222" fill="var(--ink-muted)" font-size="13">miss 時の最終読取先・更新時に無効化発行</text>
+              </g>
+            </svg>
+          </div>
+          <ul class="bullet-list">
+            <li><strong>Edge 層</strong>: 200KB 以下の頻繁な応答を 30 秒間メモリで返す。</li>
+            <li><strong>Redis 層</strong>: 10 分間共有し、更新イベントで非同期無効化する。</li>
+            <li><strong>DB 層</strong>: キャッシュ未ヒット時だけリードレプリカへ流す。</li>
+          </ul>
+        </div>
+      </div>
+      <footer class="slide-footer">
+        <span>3 段階読取構成</span>
+        <span>03 / 04</span>
+      </footer>
+    </section>
+
+    <section class="slide" id="sec-04" data-section-id="sec-04" data-slide-index="4">
+      <header>
+        <p class="slide-kicker">RISKS &amp; NEXT ACTIONS · 04</p>
+        <h2 class="slide-title">運用リスク 2 点と次の検証手順</h2>
+      </header>
+      <div class="slide-body">
+        <div class="slide-cols">
+          <div class="panel panel--accent">
+            <h3>運用上の留保事項</h3>
+            <ul class="bullet-list">
+              <li>コールドスタート直後 5 分はヒット率低下により DB 負荷が増える。</li>
+              <li>全層で TTL に ±10% のジッターを入れ、同時失効を防ぐ。</li>
+            </ul>
+          </div>
+          <div class="panel">
+            <h3>次のアクション</h3>
+            <ul class="bullet-list">
+              <li>ステージング環境でコールドスタート時の DB CPU を計測する。</li>
+              <li>200KB 超過レスポンスのバイパス動作を負荷試験で確認する。</li>
+            </ul>
+          </div>
+        </div>
+      </div>
+      <footer class="slide-footer">
+        <span>留保と次手順</span>
+        <span>04 / 04</span>
+      </footer>
+    </section>
+  </article>
+
+  <nav class="deck-controls" aria-label="スライド操作">
+    <div class="deck-progress" id="deck-progress"></div>
+    <div class="deck-controls-group">
+      <button type="button" class="deck-btn" id="btn-prev">前へ</button>
+      <button type="button" class="deck-btn" id="btn-next">次へ</button>
+      <button type="button" class="deck-btn" id="btn-overview">一覧 (G)</button>
+    </div>
+    <span id="deck-counter">01 / 04</span>
+  </nav>
+
+  <script>
+    (() => {
+      const shell = document.querySelector('.deck-shell');
+      const slides = [...document.querySelectorAll('.slide')];
+      const counter = document.getElementById('deck-counter');
+      const progress = document.getElementById('deck-progress');
+      let index = 0;
+      let overview = true;
+
+      function render() {
+        shell.classList.toggle('is-present', !overview);
+        slides.forEach((s, i) => s.classList.toggle('is-active', i === index));
+        const pad = (n) => String(n).padStart(2, '0');
+        counter.textContent = `${pad(index + 1)} / ${pad(slides.length)}`;
+        progress.style.width = `${((index + 1) / slides.length) * 100}%`;
+      }
+
+      function go(next) {
+        index = Math.max(0, Math.min(slides.length - 1, next));
+        render();
+        if (overview) slides[index].scrollIntoView({ behavior: 'smooth', block: 'start' });
+      }
+
+      document.getElementById('btn-prev').addEventListener('click', () => go(index - 1));
+      document.getElementById('btn-next').addEventListener('click', () => go(index + 1));
+      document.getElementById('btn-overview').addEventListener('click', () => {
+        overview = !overview;
+        render();
+      });
+
+      document.addEventListener('keydown', (e) => {
+        if (e.key === 'ArrowRight' || e.key === 'PageDown' || e.key === ' ') { e.preventDefault(); go(index + 1); }
+        else if (e.key === 'ArrowLeft' || e.key === 'PageUp') { e.preventDefault(); go(index - 1); }
+        else if (e.key === 'Home') { e.preventDefault(); go(0); }
+        else if (e.key === 'End') { e.preventDefault(); go(slides.length - 1); }
+        else if (e.key === 'g' || e.key === 'G') { overview = !overview; render(); }
+      });
+
+      render();
+    })();
+  </script>
+
+  <script type="application/json" id="doc-manifest">
+  {
+    "schemaVersion": "1.0",
+    "docType": "html-deck",
+    "theme": "swiss-technical",
+    "title": "読取キャッシュ基盤 設計レビュー",
+    "createdAt": "2026-12-22",
+    "revision": "v1",
+    "offlineSelfContained": true,
+    "sections": [
+      { "id": "sec-01", "title": "読取キャッシュ基盤の 3 段階設計" },
+      { "id": "sec-02", "title": "3 つの数値制約で読取経路を設計する" },
+      { "id": "sec-03", "title": "Edge → Redis → PostgreSQL の 3 段吸収" },
+      { "id": "sec-04", "title": "運用リスク 2 点と次の検証手順" }
+    ],
+    "tokenContract": {
+      "immutableBase": ["--container-max", "--rail-width", "--measure-prose", "--leading-body", "--space-section"],
+      "swappableTheme": [
+        "--surface-page", "--surface-elevated", "--surface-subtle", "--surface-code",
+        "--ink-primary", "--ink-secondary", "--ink-muted", "--ink-inverse",
+        "--accent", "--accent-soft", "--status-positive", "--status-positive-soft",
+        "--status-caution", "--status-caution-soft", "--border-subtle", "--border-strong",
+        "--border-ink", "--radius", "--font-display", "--font-body", "--font-mono"
+      ]
+    }
+  }
+  </script>
+</body>
+</html>
