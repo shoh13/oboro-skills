@@ -4,6 +4,26 @@
   const horizontalOverflow = sw > vw + 1;
   const mediaType = (window.matchMedia && window.matchMedia('print').matches) ? 'print' : 'screen';
 
+  // Returns nearest horizontal scroll container (overflow-x: auto|scroll), excluding html/body.
+  function findHorizontalScrollContainer(el) {
+    let cur = el.parentElement;
+    while (cur && cur !== document.body && cur !== document.documentElement) {
+      const ox = getComputedStyle(cur).overflowX;
+      if (ox === 'auto' || ox === 'scroll') {
+        return cur;
+      }
+      cur = cur.parentElement;
+    }
+    return null;
+  }
+
+  function describeEl(el) {
+    const cls = el.className && typeof el.className === 'string' && el.className.trim()
+      ? '.' + el.className.trim().split(/\s+/)[0]
+      : '';
+    return el.tagName.toLowerCase() + cls;
+  }
+
   // 1. Offline self-containment: disallow external http(s) / protocol-relative resources
   const externalUrls = [];
   document.querySelectorAll('link[href], script[src], img[src], source[src]').forEach(el => {
@@ -89,11 +109,13 @@
       svgIssues.push({ svg: idx, issue: 'zero-size' });
       return;
     }
-    if (sRect.right > vw + 2 || sRect.left < -2) {
+    const scrollBox = mediaType === 'screen' ? findHorizontalScrollContainer(svg) : null;
+    const boundRect = scrollBox ? scrollBox.getBoundingClientRect() : sRect;
+    if (boundRect.right > vw + 2 || boundRect.left < -2) {
       svgIssues.push({
         svg: idx,
         issue: 'svg-overflow-viewport',
-        right: Math.round(sRect.right),
+        right: Math.round(boundRect.right),
         viewportWidth: vw,
       });
     }
@@ -159,24 +181,36 @@
   });
 
   // 6. Element-level overflow and print clipping (tables, code blocks, frames, media)
+  // On screen, children inside a non-html/body horizontal scroll container (.table-wrap etc.)
+  // are judged by the container's bounds; on print, no scrolling is possible so all overflow fails.
   const overflowElements = [];
+  const reportedOverflowEls = new Set();
+  function recordOverflow(el, payload) {
+    if (reportedOverflowEls.has(el)) return;
+    reportedOverflowEls.add(el);
+    overflowElements.push(payload);
+  }
+
   document.querySelectorAll('table, pre, .table-wrap, .diagram-frame, img, svg').forEach(el => {
     const style = getComputedStyle(el);
     if (style.display === 'none' || style.visibility === 'hidden') return;
     const rect = el.getBoundingClientRect();
     if (rect.width === 0 || rect.height === 0) return;
-    const descriptor = el.tagName.toLowerCase() + (el.className && typeof el.className === 'string' && el.className.trim() ? '.' + el.className.trim().split(/\s+/)[0] : '');
-    if (rect.right > vw + 2 || rect.left < -2) {
-      overflowElements.push({
-        element: descriptor,
+
+    const scrollBox = mediaType === 'screen' ? findHorizontalScrollContainer(el) : null;
+    const targetEl = scrollBox || el;
+    const targetRect = scrollBox ? scrollBox.getBoundingClientRect() : rect;
+    if (targetRect.right > vw + 2 || targetRect.left < -2) {
+      recordOverflow(targetEl, {
+        element: describeEl(targetEl),
         issue: 'exceeds-viewport',
-        right: Math.round(rect.right),
+        right: Math.round(targetRect.right),
         viewportWidth: vw,
       });
     }
     if (mediaType === 'print' && el.matches('pre, table, .table-wrap') && el.scrollWidth > el.clientWidth + 2) {
       overflowElements.push({
-        element: descriptor,
+        element: describeEl(el),
         issue: 'clipped-in-print',
         scrollWidth: el.scrollWidth,
         clientWidth: el.clientWidth,
@@ -184,7 +218,8 @@
     }
   });
 
-  // 7. Non-SVG text/block overlap detection
+  // 7. Non-SVG text/block overlap detection & clipped block overflow detection
+  // Also catches elements clipped by `html, body { overflow-x: hidden; }`.
   const textOverlaps = [];
   const blockNodes = [];
   document.querySelectorAll('h1, h2, h3, h4, p, li, .kpi-cell, .caution-item, .conclusion-box, td, th, pre').forEach(el => {
@@ -196,6 +231,17 @@
     const text = (el.textContent || '').trim().replace(/\s+/g, ' ').slice(0, 28);
     if (!text) return;
     blockNodes.push({ el, rect, text });
+
+    const scrollBox = mediaType === 'screen' ? findHorizontalScrollContainer(el) : null;
+    if (!scrollBox && (rect.right > vw + 2 || rect.left < -2)) {
+      recordOverflow(el, {
+        element: describeEl(el),
+        issue: 'exceeds-viewport',
+        right: Math.round(rect.right),
+        viewportWidth: vw,
+        text,
+      });
+    }
   });
   for (let i = 0; i < blockNodes.length && textOverlaps.length < 12; i++) {
     for (let j = i + 1; j < blockNodes.length && textOverlaps.length < 12; j++) {
@@ -251,8 +297,7 @@
       const style = getComputedStyle(el);
       const rect = el.getBoundingClientRect();
       if (style.display !== 'none' && style.visibility !== 'hidden' && rect.width > 0 && rect.height > 0) {
-        const label = el.tagName.toLowerCase() + (el.className && typeof el.className === 'string' && el.className.trim() ? '.' + el.className.trim().split(/\s+/)[0] : '');
-        printVisibleControls.push(label);
+        printVisibleControls.push(describeEl(el));
       }
     });
   }

@@ -14,6 +14,7 @@ import sys
 import tempfile
 import unittest
 from pathlib import Path
+from unittest.mock import patch
 
 SCRIPTS_DIR = Path(__file__).resolve().parent
 if str(SCRIPTS_DIR) not in sys.path:
@@ -279,6 +280,76 @@ class QaCheckTest(unittest.TestCase):
         self.assertFalse(bad_size["a4SizeValid"])
         self.assertFalse(bad_size["orientationValid"])
 
+    def test_unscoped_width_media_queries_cover_compound_range_and_comma_lists(self):
+        bad_queries = [
+            "@media (min-width: 1px) and (max-width: 680px)",
+            "@media (width < 680px)",
+            "@media only screen and (max-width: 680px), (max-width: 400px)",
+            "@media (680px >= width)",
+            "@media not screen and (max-width: 680px)",
+            "@media all and (max-width: 680px)",
+        ]
+        for query in bad_queries:
+            with self.subTest(query=query):
+                html = VALID_HTML.replace("@media screen and (max-width: 680px)", query)
+                code, out, _ = self.run_qa(html, "--driver", "static", "--json")
+                self.assertEqual(code, 1)
+                data = json.loads(out)
+                self.assertTrue(data["static"]["unscopedMobileMediaQueries"], query)
+
+        ok_queries = [
+            "@media only screen and (max-width: 680px)",
+            "@media screen and (width < 680px)",
+            "@media screen and (min-width: 1px) and (max-width: 680px)",
+            "@media (prefers-reduced-motion: reduce)",
+            "@media print and (max-width: 700px)",
+        ]
+        for query in ok_queries:
+            with self.subTest(ok_query=query):
+                html = VALID_HTML.replace("@media screen and (max-width: 680px)", query)
+                code, out, _ = self.run_qa(html, "--driver", "static", "--json")
+                self.assertEqual(code, 2, out)
+                data = json.loads(out)
+                self.assertEqual(data["static"]["unscopedMobileMediaQueries"], [])
+
+    def test_orca_fallback_returns_partial_browser_only_exit_2(self):
+        clean_orca_run = [
+            {
+                "viewportLabel": "orca-current",
+                "viewportWidth": 1280,
+                "scrollWidth": 1280,
+                "horizontalOverflow": False,
+                "externalUrls": [],
+                "missingTokens": [],
+                "tinyTextCount": 0,
+                "svgIssueCount": 0,
+                "overflowElementCount": 0,
+                "textOverlapCount": 0,
+                "deckOverflowSlides": [],
+                "hiddenSlidesInPrint": [],
+                "printVisibleControls": [],
+                "bodyContrast": 16.54,
+            }
+        ]
+        with patch.object(qa_check, "run_playwright_driver", side_effect=RuntimeError("playwright missing")), patch.object(
+            qa_check, "run_orca_driver", return_value=clean_orca_run
+        ):
+            code, report = qa_check.run_qa(FIXTURE_HTML, driver="auto")
+
+        self.assertEqual(code, 2)
+        self.assertEqual(report["verdict"], "PARTIAL_BROWSER_ONLY")
+        self.assertEqual(report["driver"], "orca")
+        self.assertEqual(report["violations"], [])
+        self.assertIn("スマホ幅", report["warning"])
+        self.assertIn("A4 PDF", report["warning"])
+
+        # Explicit orca driver with a real violation still fails (exit 1)
+        bad_orca_run = [{**clean_orca_run[0], "scrollWidth": 1500, "horizontalOverflow": True}]
+        with patch.object(qa_check, "run_orca_driver", return_value=bad_orca_run):
+            code_bad, report_bad = qa_check.run_qa(FIXTURE_HTML, driver="orca")
+        self.assertEqual(code_bad, 1)
+        self.assertEqual(report_bad["verdict"], "FAIL")
+
 
 @unittest.skipUnless(_has_playwright(), "playwright not installed")
 class PlaywrightQaTest(unittest.TestCase):
@@ -436,6 +507,79 @@ class PlaywrightQaTest(unittest.TestCase):
         self.assertEqual(data["verdict"], "FAIL")
         self.assertTrue(
             any("テキスト/要素の重なり" in v for v in data["violations"]),
+            data["violations"],
+        )
+
+    def test_table_wrap_and_svg_scroll_container_pass_screen_without_false_positive(self):
+        mutated = self.tmp / "scroll-containers.html"
+        extra_css = """
+        .scroll-wide-table { min-width: 560px; width: 100%; border-collapse: collapse; }
+        .scroll-wide-table th, .scroll-wide-table td { padding: 8px; border: 1px solid var(--border-subtle); }
+        .svg-scroll-wrap { width: 100%; overflow-x: auto; }
+        .svg-scroll-wrap svg { width: 560px; max-width: none; height: auto; display: block; }
+        @media print {
+          .scroll-wide-table { min-width: 0; width: 100%; }
+          .svg-scroll-wrap { overflow: visible; }
+          .svg-scroll-wrap svg { width: 100%; max-width: 100%; }
+        }
+        """
+        extra_html = """
+        <section class="doc-section" id="sec-05" data-section-id="sec-05">
+          <h2>横スクロール枠テスト</h2>
+          <div class="table-wrap">
+            <table class="scroll-wide-table">
+              <thead><tr><th>項目</th><th>案A</th><th>案B</th><th>案C</th></tr></thead>
+              <tbody><tr><td>応答性能</td><td>12ms</td><td>45ms</td><td>90ms</td></tr></tbody>
+            </table>
+          </div>
+          <div class="svg-scroll-wrap">
+            <svg viewBox="0 0 560 80" role="img" aria-label="スクロール枠内SVG">
+              <g>
+                <rect x="8" y="8" width="544" height="64" fill="var(--surface-elevated)" stroke="var(--border-strong)" />
+                <text x="24" y="46" fill="var(--ink-primary)" font-size="14">スクロール枠内の図解ノード</text>
+              </g>
+            </svg>
+          </div>
+        </section>
+        """
+        html = (
+            FIXTURE_HTML.read_text(encoding="utf-8")
+            .replace("</style>", extra_css + "\n  </style>", 1)
+            .replace("</article>", extra_html + "\n  </article>", 1)
+        )
+        mutated.write_text(html, encoding="utf-8")
+        code, out, err = _run_qa(mutated, "--driver", "playwright", "--json")
+        self.assertEqual(code, 0, f"{err}\n{out}")
+        data = json.loads(out)
+        self.assertEqual(data["verdict"], "PASS")
+        self.assertEqual(data["violations"], [])
+
+    def test_html_body_overflow_hidden_clipping_fails_playwright(self):
+        mutated = self.tmp / "hidden-clipping.html"
+        html = (
+            FIXTURE_HTML.read_text(encoding="utf-8")
+            .replace("html, body {", "html, body {\n      overflow-x: hidden;", 1)
+            .replace(
+                "</article>",
+                '<p style="width:600px;">固定幅600pxの段落が html, body の overflow-x: hidden で右端から見切れます。</p></article>',
+                1,
+            )
+        )
+        mutated.write_text(html, encoding="utf-8")
+        code, out, err = _run_qa(mutated, "--driver", "playwright", "--json")
+        self.assertEqual(code, 1, f"{err}\n{out}")
+        data = json.loads(out)
+        self.assertEqual(data["verdict"], "FAIL")
+        runs = {r["viewportLabel"]: r for r in data["browser"]}
+        for label in ("mobile-390", "mobile-375"):
+            self.assertFalse(runs[label]["horizontalOverflow"])
+            self.assertGreater(runs[label]["overflowElementCount"], 0)
+            self.assertTrue(
+                any(item.get("issue") == "exceeds-viewport" for item in runs[label]["overflowElements"]),
+                runs[label]["overflowElements"],
+            )
+        self.assertTrue(
+            any("[mobile-375]" in v and "要素のはみ出し" in v for v in data["violations"]),
             data["violations"],
         )
 

@@ -10,9 +10,10 @@ Adapters:
   - static     : ブラウザ未利用時の静的検査フォールバック（Fail-Closed 警告付き）
 
 終了コード:
-  0 : PASS（実ブラウザ計測＋静的検査の両方を違反ゼロで通過）
-  1 : FAIL（1件以上の不変条件違反、または入力ファイル不正）
-  2 : UNVERIFIED_STATIC_ONLY（静的検査は通過したが実ブラウザ未計測）
+  0 : PASS（Playwright 全幅・A4印刷・実PDF検証＋静的検査の両方を違反ゼロで通過）
+  1 : FAIL（1件以上の不変条件違反、または入力ファイル不正・ドライバ起動失敗）
+  2 : PARTIAL_BROWSER_ONLY（orca で現在幅のみ通過、スマホ幅・A4 PDF 未計測）
+      または UNVERIFIED_STATIC_ONLY（静的検査のみ通過、実ブラウザ未計測）
 """
 
 from __future__ import annotations
@@ -131,6 +132,37 @@ def _parse_page_rule(combined_css: str) -> tuple[bool, str | None, tuple[float, 
             elif len(vals) >= 4:
                 margins = (vals[0], vals[1], vals[2], vals[3])
     return True, page_size, margins
+
+
+UPPER_BOUND_WIDTH_RE = re.compile(
+    r"(?:max-(?:width|inline-size)\s*:"
+    r"|\b(?:width|inline-size)\s*<=?"
+    r"|[0-9]+(?:\.[0-9]+)?\s*(?:px|em|rem|vw|vi|cm|mm|in|pt|ch|%)\s*>=?\s*(?:width|inline-size)\b)",
+    re.I,
+)
+SCOPED_MEDIA_TYPE_RE = re.compile(r"^(?:only\s+)?(?:screen|print|speech)\b", re.I)
+
+
+def _find_unscoped_width_media_queries(combined_css: str) -> tuple[bool, list[str]]:
+    """Inspect @media prelude comma lists for upper-bound width queries that apply to print."""
+    has_screen_responsive = False
+    unscoped: list[str] = []
+    for m in re.finditer(r"@media\b([^{]+)\{", combined_css, re.I):
+        prelude = m.group(1)
+        for raw_item in prelude.split(","):
+            item = " ".join(raw_item.split())
+            if not item:
+                continue
+            has_upper_bound = bool(UPPER_BOUND_WIDTH_RE.search(item))
+            if not has_upper_bound:
+                continue
+            if re.match(r"^(?:only\s+)?screen\b", item, re.I):
+                has_screen_responsive = True
+                continue
+            if SCOPED_MEDIA_TYPE_RE.match(item):
+                continue
+            unscoped.append(f"@media {item}")
+    return has_screen_responsive, unscoped
 
 
 def _has_viewport_meta(html_text: str) -> bool:
@@ -274,17 +306,7 @@ def run_static_checks(html_path: Path) -> dict:
 
     # Responsive viewport meta & screen-scoped mobile breakpoints
     has_viewport_meta = _has_viewport_meta(text)
-    has_responsive_media_query = bool(
-        re.search(r"@media\s+screen\s+and\s*\([^)]*(?:max-width|width\s*<=)[^)]*\)", combined_css, re.I)
-    )
-    unscoped_mobile_queries = [
-        m.group(0).strip()
-        for m in re.finditer(
-            r"@media\s+(?:all\s+and\s+)?\([^)]*(?:max-width\s*:|width\s*<=)[^)]*\)",
-            combined_css,
-            re.I,
-        )
-    ]
+    has_responsive_media_query, unscoped_mobile_queries = _find_unscoped_width_media_queries(combined_css)
 
     # Print media & @page A4 orientation contract
     has_print_media = bool(re.search(r"@media\s+print\b", combined_css, re.I))
@@ -620,6 +642,9 @@ def run_qa(
     elif used_driver == "static":
         verdict = "UNVERIFIED_STATIC_ONLY"
         exit_code = 2
+    elif used_driver == "orca":
+        verdict = "PARTIAL_BROWSER_ONLY"
+        exit_code = 2
     else:
         verdict = "PASS"
         exit_code = 0
@@ -637,6 +662,10 @@ def run_qa(
     if verdict == "UNVERIFIED_STATIC_ONLY":
         report["warning"] = (
             "静的検査のみ通過しました。実ブラウザでの描画計測（デスクトップ/スマホ幅のはみ出し・SVG重なり・A4印刷/PDF検証・実測コントラスト比）は未実施です。"
+        )
+    elif verdict == "PARTIAL_BROWSER_ONLY":
+        report["warning"] = (
+            "Orca ドライバで現在ビューポートのみ実測しました。スマホ幅（375px/390px）・タブレット幅・A4 印刷エミュレーション・実 A4 PDF 検証は未実施です。完全検証には --driver playwright を実行してください。"
         )
     return exit_code, report
 
