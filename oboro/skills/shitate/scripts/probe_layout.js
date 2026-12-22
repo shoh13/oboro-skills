@@ -232,7 +232,7 @@
     if (!text) return;
     blockNodes.push({ el, rect, text });
 
-    const scrollBox = mediaType === 'screen' ? findHorizontalScrollContainer(el) : null;
+    const scrollBox = mediaType === 'screen' && el.matches('td, th, pre') ? findHorizontalScrollContainer(el) : null;
     if (!scrollBox && (rect.right > vw + 2 || rect.left < -2)) {
       recordOverflow(el, {
         element: describeEl(el),

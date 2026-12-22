@@ -583,6 +583,37 @@ class PlaywrightQaTest(unittest.TestCase):
             data["violations"],
         )
 
+    def test_article_overflow_auto_fixed_width_paragraph_fails_playwright(self):
+        mutated = self.tmp / "article-overflow-auto.html"
+        html = (
+            FIXTURE_HTML.read_text(encoding="utf-8")
+            .replace(".doc-shell {", ".doc-shell {\n      overflow-x: auto;", 1)
+            .replace(
+                "</article>",
+                '<p style="width:600px;">article の overflow-x: auto 枠内でも固定幅600pxの段落はスマホ幅で違反になります。</p></article>',
+                1,
+            )
+        )
+        mutated.write_text(html, encoding="utf-8")
+        code, out, err = _run_qa(mutated, "--driver", "playwright", "--json")
+        self.assertEqual(code, 1, f"{err}\n{out}")
+        data = json.loads(out)
+        self.assertEqual(data["verdict"], "FAIL")
+        runs = {r["viewportLabel"]: r for r in data["browser"]}
+        for label in ("mobile-390", "mobile-375"):
+            self.assertGreater(runs[label]["overflowElementCount"], 0)
+            self.assertTrue(
+                any(
+                    item.get("element") == "p" and item.get("issue") == "exceeds-viewport"
+                    for item in runs[label]["overflowElements"]
+                ),
+                runs[label]["overflowElements"],
+            )
+        self.assertTrue(
+            any("[mobile-375]" in v and "要素のはみ出し" in v for v in data["violations"]),
+            data["violations"],
+        )
+
     def test_overlapping_svg_text_fails_playwright(self):
         mutated = self.tmp / "svg-overlap.html"
         target = '<text x="42" y="45" fill="var(--ink-primary)" font-size="14" font-weight="700">1. Edge メモリキャッシュ</text>'
