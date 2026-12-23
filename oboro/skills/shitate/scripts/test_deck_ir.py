@@ -471,6 +471,7 @@ class PptxExportTest(unittest.TestCase):
         ir = sample_ir()
         node(ir, "sl_01", "nd_lead01")["blocks"][0]["runs"][0]["text"] = "前\u000b後\u0001"
         ir["slides"][0]["speakerNotes"]["markdown"] = "ノート\u000c"
+        ir["meta"]["title"] = "題\u000b名"
         with zipfile.ZipFile(io.BytesIO(export_pptx.export_pptx_bytes(ir, self.tokens))) as z:
             for name in z.namelist():
                 if name.endswith(".xml") or name.endswith(".rels"):
