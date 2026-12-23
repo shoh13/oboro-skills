@@ -106,15 +106,13 @@ class WorkbenchIoTest(unittest.TestCase):
         self.assertNotIn("--surface-page: #FFFFFF;", root_block)
         self.assertNotIn("--surface-page: #000000;", root_block)
 
-        updated, updated_tokens, updated_sections = workbench_io.apply_patch(
+        updated, updated_tokens = workbench_io.apply_patch(
             PRINT_FIRST_HTML,
             workbench_io.WriteBackPatch(
                 tokens={"--surface-page": "#F7F7F5", "--accent": "#C41E16"},
-                sections={},
             ),
         )
         self.assertEqual(updated_tokens, ("--surface-page", "--accent"))
-        self.assertEqual(updated_sections, ())
         self.assertIn("/* :root { --surface-page: #000000; } */", updated)
         self.assertIn("@media print {\n      :root {\n        --surface-page: #FFFFFF;\n        --accent: #000000;\n      }\n    }", updated)
         parsed_tokens = workbench_io.parse_root_tokens(updated)
@@ -123,7 +121,7 @@ class WorkbenchIoTest(unittest.TestCase):
         self.assertEqual(parsed_tokens["--accent-soft"], "#EBF0F3")
 
     def test_noop_token_updates_are_excluded(self):
-        updated, updated_tokens, updated_sections = workbench_io.apply_patch(
+        updated, updated_tokens = workbench_io.apply_patch(
             PRINT_FIRST_HTML,
             workbench_io.WriteBackPatch(
                 tokens={
@@ -131,48 +129,15 @@ class WorkbenchIoTest(unittest.TestCase):
                     "--accent": "#C41E16",
                     "--accent-soft": " #EBF0F3 ",
                 },
-                sections={},
             ),
         )
         self.assertEqual(updated_tokens, ("--accent",))
-        self.assertEqual(updated_sections, ())
         self.assertEqual(workbench_io.parse_root_tokens(updated)["--accent"], "#C41E16")
 
-    def test_section_replace_handles_nested_section_void_tags_svg_and_sanitizes(self):
-        dirty_fragment = (
-            '<style id="__wb_ephemeral">.wb { color: var(--accent); }</style>'
-            '<script id="__wb_state">window.x = 1;</script>'
-            '<h2 contenteditable="true" spellcheck="false" data-wb-editing="true">更新見出し</h2>'
-            '<section class="inner" data-wb-selected>'
-            '<p>属性例 data-wb-editing="true" の説明<br>2行目</p>'
-            '<svg viewBox="0 0 120 40">'
-            '<rect x="2" y="2" width="30" height="30" data-wb-drag="1" />'
-            '<line x1="0" y1="35" x2="120" y2="35" stroke="var(--accent)" />'
-            "</svg>"
-            "</section>"
-        )
-        updated, updated_tokens, updated_sections = workbench_io.apply_patch(
-            PRINT_FIRST_HTML,
-            workbench_io.WriteBackPatch(tokens={}, sections={"sec-01": dirty_fragment}),
-        )
-        self.assertEqual(updated_tokens, ())
-        self.assertEqual(updated_sections, ("sec-01",))
-        self.assertNotIn("__wb_ephemeral", updated)
-        self.assertNotIn("__wb_state", updated)
-        self.assertNotIn('contenteditable="true"', updated)
-        self.assertNotIn('spellcheck="false"', updated)
-        self.assertNotIn("data-wb-selected", updated)
-        self.assertNotIn('data-wb-drag="1"', updated)
-        self.assertIn('<p>属性例 data-wb-editing="true" の説明<br>2行目</p>', updated)
-        self.assertIn('viewBox="0 0 120 40"', updated)
-        self.assertIn('<rect x="2" y="2" width="30" height="30" />', updated)
-        self.assertIn('<section id="sec-02" data-section-id="sec-02">', updated)
-        self.assertIn("<p>そのまま</p>", updated)
-
     def test_theme_updates_article_and_manifest(self):
-        updated, _, _ = workbench_io.apply_patch(
+        updated, _ = workbench_io.apply_patch(
             PRINT_FIRST_HTML,
-            workbench_io.WriteBackPatch(tokens={}, sections={}, theme="swiss-technical"),
+            workbench_io.WriteBackPatch(tokens={}, theme="swiss-technical"),
         )
         self.assertIn('<article data-doc-type="visual-explainer" data-theme="swiss-technical">', updated)
         manifest = workbench_io.parse_manifest(updated)
@@ -206,20 +171,19 @@ class WorkbenchIoTest(unittest.TestCase):
 
     def test_validate_patch_rejects_invalid_inputs(self):
         invalid_patches = [
-            workbench_io.WriteBackPatch(tokens={"accent": "#111111"}, sections={}),
-            workbench_io.WriteBackPatch(tokens={"--bad_name": "#111111"}, sections={}),
-            workbench_io.WriteBackPatch(tokens={"--accent\n": "#111111"}, sections={}),
-            workbench_io.WriteBackPatch(tokens={"--accent": ""}, sections={}),
-            workbench_io.WriteBackPatch(tokens={"--accent": "   "}, sections={}),
-            workbench_io.WriteBackPatch(tokens={"--accent": "#111; color: red"}, sections={}),
-            workbench_io.WriteBackPatch(tokens={"--accent": "#111} body {"}, sections={}),
-            workbench_io.WriteBackPatch(tokens={"--accent": "#111\n--x: 2"}, sections={}),
-            workbench_io.WriteBackPatch(tokens={"--accent": "url(https://evil.example/a.css)"}, sections={}),
-            workbench_io.WriteBackPatch(tokens={"--accent": "url(http://evil.example/a.css)"}, sections={}),
-            workbench_io.WriteBackPatch(tokens={"--accent": "url(//evil.example/a.css)"}, sections={}),
-            workbench_io.WriteBackPatch(tokens={}, sections={}, theme="bad theme!"),
-            workbench_io.WriteBackPatch(tokens={}, sections={}, theme="../secret"),
-            workbench_io.WriteBackPatch(tokens={}, sections={"sec-missing": "<p>x</p>"}),
+            workbench_io.WriteBackPatch(tokens={"accent": "#111111"}),
+            workbench_io.WriteBackPatch(tokens={"--bad_name": "#111111"}),
+            workbench_io.WriteBackPatch(tokens={"--accent\n": "#111111"}),
+            workbench_io.WriteBackPatch(tokens={"--accent": ""}),
+            workbench_io.WriteBackPatch(tokens={"--accent": "   "}),
+            workbench_io.WriteBackPatch(tokens={"--accent": "#111; color: red"}),
+            workbench_io.WriteBackPatch(tokens={"--accent": "#111} body {"}),
+            workbench_io.WriteBackPatch(tokens={"--accent": "#111\n--x: 2"}),
+            workbench_io.WriteBackPatch(tokens={"--accent": "url(https://evil.example/a.css)"}),
+            workbench_io.WriteBackPatch(tokens={"--accent": "url(http://evil.example/a.css)"}),
+            workbench_io.WriteBackPatch(tokens={"--accent": "url(//evil.example/a.css)"}),
+            workbench_io.WriteBackPatch(tokens={}, theme="bad theme!"),
+            workbench_io.WriteBackPatch(tokens={}, theme="../secret"),
         ]
         for patch_obj in invalid_patches:
             with self.subTest(patch=patch_obj):
@@ -249,7 +213,7 @@ class WorkbenchIoTest(unittest.TestCase):
             ),
         )
 
-    def test_round_trip_write_back_passes_static_qa_and_strips_dirty_attrs(self):
+    def test_round_trip_token_and_theme_write_back_passes_static_qa(self):
         target = self.tmp / "doc.html"
         shutil.copy2(FIXTURE_HTML, target)
 
@@ -261,41 +225,19 @@ class WorkbenchIoTest(unittest.TestCase):
         swiss_tokens = dict(presets["swiss-technical"].tokens)
         swiss_tokens["--accent"] = "#9E1B14"
 
-        edited_sec_01 = (
-            '<div class="section-layout">'
-            '<div class="section-rail">'
-            '<span class="section-num">01</span>'
-            '<h2 contenteditable="true" data-wb-editing="true">結論と数値制約（改訂）</h2>'
-            '<p class="section-sub">Summary &amp; Budgets</p>'
-            "</div>"
-            '<div class="section-body">'
-            '<style id="__wb_ephemeral">.wb-ring{outline:1px solid var(--accent)}</style>'
-            '<div class="conclusion-box" spellcheck="false" data-wb-selected="true">'
-            "<p>更新後のサマリ本文です。</p>"
-            "</div>"
-            "</div>"
-            "</div>"
-        )
 
         result = workbench_io.write_back(
             target,
             workbench_io.WriteBackPatch(
                 tokens=swiss_tokens,
-                sections={"sec-01": edited_sec_01},
                 theme="swiss-technical",
             ),
         )
         self.assertEqual(result.theme, "swiss-technical")
         self.assertIn("--accent", result.updated_tokens)
-        self.assertEqual(result.updated_sections, ("sec-01",))
         self.assertEqual(result.bytes_written, target.stat().st_size)
 
         saved = target.read_text(encoding="utf-8")
-        self.assertNotIn("contenteditable", saved)
-        self.assertNotIn("spellcheck", saved)
-        self.assertNotIn("data-wb-", saved)
-        self.assertNotIn("__wb_ephemeral", saved)
-        self.assertIn("更新後のサマリ本文です。", saved)
         self.assertIn('data-theme="swiss-technical"', saved)
         self.assertEqual(workbench_io.parse_manifest(saved)["theme"], "swiss-technical")
         self.assertEqual(workbench_io.parse_root_tokens(saved)["--accent"], "#9E1B14")
@@ -317,27 +259,11 @@ class WorkbenchIoTest(unittest.TestCase):
         swiss_tokens = dict(presets["swiss-technical"].tokens)
         swiss_tokens["--accent"] = "#9E1B14"
 
-        edited_sec_01 = (
-            '<div class="section-layout">'
-            '<div class="section-rail">'
-            '<span class="section-num">01</span>'
-            '<h2 contenteditable="true" data-wb-editing="true">結論と数値制約（改訂）</h2>'
-            '<p class="section-sub">Summary &amp; Budgets</p>'
-            "</div>"
-            '<div class="section-body">'
-            '<style id="__wb_ephemeral">.wb-ring{outline:1px solid var(--accent)}</style>'
-            '<div class="conclusion-box" spellcheck="false" data-wb-selected="true">'
-            "<p>Playwright 往復検証後のサマリ本文です。</p>"
-            "</div>"
-            "</div>"
-            "</div>"
-        )
 
         workbench_io.write_back(
             target,
             workbench_io.WriteBackPatch(
                 tokens=swiss_tokens,
-                sections={"sec-01": edited_sec_01},
                 theme="swiss-technical",
             ),
         )
