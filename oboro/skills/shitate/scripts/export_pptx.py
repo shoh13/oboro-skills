@@ -234,7 +234,7 @@ def node_xml(ctx: Ctx, node: dict, rect: G.Rect, master: dict, rects: dict[str, 
         for c in children:
             inner.append(node_xml(ctx, c, rects[c["id"]], master, rects))
         for cn in node.get("connectors", []) or []:
-            inner.append(connector_shapes(ctx, cn, G.route_connector(cn, rects, [c["id"] for c in children])))
+            inner.append(connector_shapes(ctx, cn, G.route_connector(cn, rects, [c["id"] for c in children], G.Rect(0, 0, float(vb["w"]), float(vb["h"])))))
         fs, fx, fy = G.frame_fit(rect, vb)
         return group_xml(ctx, name, G.Rect(fx, fy, vb["w"] * fs, vb["h"] * fs), vb["w"], vb["h"], "".join(inner))
     if kind == "chart":
@@ -314,7 +314,7 @@ def slide_xml(ctx: Ctx, slide: dict, index: int, count: int) -> str:
     for n in nodes:
         shapes.append(node_xml(ctx, n, sctx.rects[n["id"]], master, sctx.rects))
     for cn in slide.get("connectors", []) or []:
-        shapes.append(connector_shapes(ctx, cn, G.route_connector(cn, sctx.rects, [n["id"] for n in nodes])))
+        shapes.append(connector_shapes(ctx, cn, G.route_connector(cn, sctx.rects, [n["id"] for n in nodes], G.Rect(0, 0, 1280, 720))))
     bg = ctx.color(master.get("background", "token:--surface-elevated"), "FFFFFF")
     show = ' show="0"' if slide.get("hidden") else ""
     return (f'<?xml version="1.0" encoding="UTF-8" standalone="yes"?>\n<p:sld {NS}{show}><p:cSld><p:bg><p:bgPr><a:solidFill><a:srgbClr val="{bg}"/></a:solidFill><a:effectLst/></p:bgPr></p:bg>'

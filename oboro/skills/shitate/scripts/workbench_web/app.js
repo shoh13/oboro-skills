@@ -10,10 +10,10 @@
   const COLOR_TOKENS = TOKENS.filter(t => !t.startsWith('--font') && t !== '--radius');
   const CONTRAST_PAIRS = [['--ink-primary', '--surface-elevated'], ['--ink-secondary', '--surface-elevated'], ['--ink-muted', '--surface-subtle'],
     ['--accent', '--surface-elevated'], ['--status-caution', '--surface-elevated'], ['--ink-inverse', '--accent']];
-  const ROLES = ['kicker', 'title', 'coverTitle', 'lead', 'body', 'statement', 'caption', 'note', 'labelStrong'];
+  const ROLES = ['kicker', 'title', 'coverTitle', 'lead', 'body', 'statement', 'primary', 'secondary', 'evidence', 'takeaway', 'meta', 'caption', 'note', 'labelStrong'];
   const st = {
     meta: null, mode: 'loading', doc: null, baseIr: null, baseHash: null, slideId: null, sel: [], selCn: null, view: { scale: 1, panX: 0, panY: 0 },
-    fit: true, geo: {}, cnGeo: {}, step: null, tab: 'selection', savedTxIds: new Set(), saved: [], external: false, annotations: [], cnFrom: null,
+    fit: true, pan: { x: 0, y: 0 }, geo: {}, cnGeo: {}, step: null, tab: 'selection', savedTxIds: new Set(), saved: [], external: false, annotations: [], cnFrom: null,
     seq: 0, thumbs: {}, docTokens: {}, docTheme: null, docBase: {}, docTx: [], qa: null, schemaErrors: [], dirtyCache: false,
   };
 
@@ -174,8 +174,9 @@
     const wrap = $('#stage-wrap');
     const W = wrap.clientWidth; const H = wrap.clientHeight;
     if (st.fit) st.view.scale = Math.max(0.1, Math.min((W - 48) / 1280, (H - 48) / 720));
-    st.view.panX = Math.round((W - 1280 * st.view.scale) / 2);
-    st.view.panY = Math.max(16, Math.round((H - 720 * st.view.scale) / 2));
+    if (st.fit) st.pan = { x: 0, y: 0 };
+    st.view.panX = Math.round((W - 1280 * st.view.scale) / 2 + st.pan.x);
+    st.view.panY = Math.round(Math.max(16, (H - 720 * st.view.scale) / 2) + st.pan.y);
     $('#stage').style.transform = `translate(${st.view.panX}px, ${st.view.panY}px) scale(${st.view.scale})`;
     $('#zoom').value = Math.round(st.view.scale * 100);
     $('#zoom-label').textContent = `${Math.round(st.view.scale * 100)}%`;
@@ -724,7 +725,7 @@
     b.hidden = !(r.ok && r.data.available);
     st.annotations = r.ok && r.data.available ? r.data.annotations : [];
     b.textContent = `Orca 注釈 ${st.annotations.length}`;
-    if (st.mode === 'deck') { renderAdorner(); renderSorter(); }
+    if (st.mode === 'deck') { renderAdorner(); renderSorter(); } else renderDocPins();
   }
   async function openLessons() {
     const txs = st.mode === 'deck' ? st.saved : st.docTx;
@@ -1188,10 +1189,30 @@
     clearTimeout(docTimer);
     docTimer = setTimeout(async () => {
       const r = await api('/api/preview', { tokens: changedDocTokens(), theme: st.docTheme !== st.meta.theme ? st.docTheme : null });
-      if (r.ok) $('#doc-frame').srcdoc = r.data.html;
+      if (r.ok) {
+        const f = $('#doc-frame');
+        f.onload = () => { renderDocPins(); f.contentWindow.addEventListener('scroll', renderDocPins); };
+        f.srcdoc = r.data.html;
+      }
       else banner(`描画できません: ${r.data.error}`, null, 'error');
     }, 60);
   }
+  /** 文書モード: 注釈が指す要素（data-node-id / data-section-id / セレクタ）の右上に番号付きピンを置く（読み取り専用）。 */
+  function renderDocPins() {
+    const frame = $('#doc-frame'); const d = frame.contentDocument;
+    if (!d || !d.body) return;
+    const pins = st.annotations.map(a => {
+      let el = null;
+      try {
+        el = (a.nodeId && d.querySelector(`[data-node-id="${CSS.escape(a.nodeId)}"]`)) || (a.sectionId && d.querySelector(`[data-section-id="${CSS.escape(a.sectionId)}"]`)) || (a.selector && d.querySelector(a.selector));
+      } catch (e) { el = null; }
+      if (!el) return '';
+      const r = el.getBoundingClientRect();
+      return `<div class="ad-pin" style="left:${r.right - 4}px;top:${r.top + 4}px;pointer-events:auto">${a.n}<div class="tip">${esc(a.text)}</div></div>`;
+    });
+    $('#doc-pins').innerHTML = pins.join('');
+  }
+
   async function saveDocument() {
     if (!st.dirtyCache) { toast('保存する変更はありません'); return true; }
     const r = await api('/api/save', { baseFileHash: st.baseHash, tokens: changedDocTokens(), theme: st.docTheme !== st.meta.theme ? st.docTheme : null });
@@ -1349,6 +1370,14 @@
     $('#notes').addEventListener('input', onNotes);
     $('#notes-seconds').addEventListener('change', onNotes);
     $('#zoom').addEventListener('input', ev => { st.fit = false; st.view.scale = Number(ev.target.value) / 100; layoutStage(); });
+    // ホイールでパン、⌘/Ctrl＋ホイールで拡大縮小（25%〜400%）
+    $('#stage-wrap').addEventListener('wheel', ev => {
+      if (st.mode !== 'deck' || $('.portal')) return;
+      ev.preventDefault();
+      if (ev.metaKey || ev.ctrlKey) { st.fit = false; st.view.scale = Math.max(0.25, Math.min(4, st.view.scale * (ev.deltaY < 0 ? 1.1 : 0.9))); }
+      else { st.fit = false; st.pan.x -= ev.deltaX; st.pan.y -= ev.deltaY; }
+      layoutStage();
+    }, { passive: false });
     $('#image-input').addEventListener('change', ev => { insertImage(ev.target.files[0]); ev.target.value = ''; });
     ['#diag-safe', '#diag-order', '#diag-overset'].forEach(s => $(s).addEventListener('change', () => renderAdorner()));
     document.addEventListener('keydown', onKey);

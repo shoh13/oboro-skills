@@ -63,6 +63,18 @@ def _get_json(srv, path: str) -> dict:
     return json.loads(body.decode("utf-8"))
 
 
+def _fake_orca(directory: Path, target: Path, annotations: list[dict]) -> Path:
+    """orca tab list / annotations の応答だけを返す、試験用の Orca CLI。"""
+    fake = directory / "fake-orca"
+    tabs = {"ok": True, "result": {"tabs": [{"browserPageId": "p1", "url": target.resolve().as_uri()}]}}
+    notes = {"ok": True, "result": {"annotations": annotations}}
+    fake.write_text(
+        f"#!{sys.executable}\nimport json, sys\na = sys.argv[1:]\n"
+        f"print(json.dumps({tabs!r} if a[:2] == ['tab', 'list'] else {notes!r}, ensure_ascii=False))\n", encoding="utf-8")
+    fake.chmod(fake.stat().st_mode | stat.S_IEXEC)
+    return fake
+
+
 class _ServerFixture:
     def __init__(self, target: Path, host: str = "127.0.0.1", qa_driver: str = "static", data_dir: Path | None = None) -> None:
         self.server = workbench.create_server(target, host=host, port=0, qa_driver=qa_driver, data_dir=data_dir)
@@ -532,6 +544,63 @@ class SidecarPlaywrightTest(_Tmp):
             with zipfile.ZipFile(path) as z:
                 self.assertIn("ppt/presentation.xml", z.namelist())
             self.assertEqual(errors, [], "\n".join(errors))
+            browser.close()
+
+    def test_orca_annotation_pins_in_deck_and_document_modes(self) -> None:
+        from playwright.sync_api import sync_playwright
+
+        note = [{"id": "n1", "comment": "Redis の箱をもっと目立たせる", "element": {"selector": 'g[data-node-id="nd_box_redis"]'}}]
+        with patch.dict(os.environ, {"ORCA_CLI_COMMAND": str(_fake_orca(self.tmp, self.deck, note))}), _ServerFixture(self.deck) as srv, sync_playwright() as p:
+            browser = p.chromium.launch()
+            page = browser.new_page(viewport={"width": 1600, "height": 1000}, bypass_csp=True)
+            page.goto(srv.base_url + "/")
+            page.wait_for_function("!document.querySelector('#orca-badge').hidden")
+            self.assertEqual(page.inner_text("#orca-badge"), "Orca 注釈 1")
+            self.assertEqual(page.inner_text('.sorter-list li[data-slide="sl_03"] .pin-count'), "1")
+            page.click('.sorter-list li[data-slide="sl_03"] .thumb')
+            page.wait_for_selector(".ad-pin")
+            self.assertIn("Redis の箱", page.inner_text(".ad-pin .tip"))
+            browser.close()
+        note = [{"id": "n2", "note": "この節の結論を先に書く", "element": {"outerHTML": '<section data-section-id="sec-02">'}}]
+        with patch.dict(os.environ, {"ORCA_CLI_COMMAND": str(_fake_orca(self.tmp, self.doc, note))}), _ServerFixture(self.doc) as srv, sync_playwright() as p:
+            browser = p.chromium.launch()
+            page = browser.new_page(viewport={"width": 1400, "height": 900}, bypass_csp=True)
+            page.goto(srv.base_url + "/")
+            page.wait_for_selector("#doc-pins .ad-pin", timeout=15000)
+            self.assertIn("結論を先に", page.inner_text("#doc-pins .ad-pin .tip"))
+            browser.close()
+        with patch.dict(os.environ, {"ORCA_CLI_COMMAND": "definitely-missing-orca"}), patch("shutil.which", return_value=None), _ServerFixture(self.deck) as srv, sync_playwright() as p:
+            browser = p.chromium.launch()
+            page = browser.new_page(bypass_csp=True)
+            page.goto(srv.base_url + "/")
+            page.wait_for_function("Object.keys(window.__sidecar.geo()).length > 0")
+            page.wait_for_timeout(500)
+            self.assertTrue(page.locator("#orca-badge").is_hidden(), "Orca CLI がない環境ではバッジを出さない")
+            page.click('[data-insert="text"]')
+            self.assertEqual(page.evaluate("window.__sidecar.state.doc.undo.length"), 1, "ほかの編集機能は影響なく動く")
+            browser.close()
+
+    def test_overset_adorner_and_diagnostics(self) -> None:
+        from playwright.sync_api import sync_playwright
+
+        import compile_deck
+
+        ir = json.loads(SAMPLE_IR.read_text(encoding="utf-8"))
+        prim = next(n for n in ir["slides"][5]["nodes"] if n["id"] == "nd_prim06")
+        prim["transform"]["h"] = 70
+        compile_deck.compile_to_file(ir, self.deck, data_dir=self.data_dir)
+        with _ServerFixture(self.deck) as srv, sync_playwright() as p:
+            browser = p.chromium.launch()
+            page = browser.new_page(viewport={"width": 1600, "height": 1000}, bypass_csp=True)
+            page.goto(srv.base_url + "/")
+            page.wait_for_function("Object.keys(window.__sidecar.geo()).length > 0")
+            page.click('.sorter-list li[data-slide="sl_06"] .thumb')
+            page.wait_for_selector(".ad-overset")
+            self.assertRegex(page.inner_text(".ad-overset span"), r"^\+\d+行溢れ$")
+            page.check("#diag-safe")
+            page.check("#diag-order")
+            self.assertEqual(page.locator(".ad-safe").count(), 1)
+            self.assertEqual(page.locator(".ad-order").all_inner_texts()[:2], ["1", "2"])
             browser.close()
 
     def test_document_mode_tokens_and_no_edit_attributes(self) -> None:

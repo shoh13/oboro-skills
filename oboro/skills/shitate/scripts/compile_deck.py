@@ -540,7 +540,7 @@ def diagram_svg(ctx: SlideCtx, frame: dict, rect: G.Rect) -> str:
         parts.append(f'<g data-node-id="{esc(c["id"])}" data-node-kind="{c["kind"]}"{step}{cls}{tr}>{body}</g>')
     siblings = [c["id"] for c in children]
     for cn in frame.get("connectors", []) or []:
-        route = G.route_connector(cn, ctx.rects, siblings)
+        route = G.route_connector(cn, ctx.rects, siblings, G.Rect(0, 0, float(vb["w"]), float(vb["h"])))
         ctx.connectors[cn["id"]] = {"frame": frame["id"], **route}
         parts.append(connector_svg(cn, route, "cn-" + frame["id"]))
     parts.append("</svg>")
@@ -613,7 +613,7 @@ def render_slide(ctx: SlideCtx) -> str:
     if cns:
         svg = ['<svg class="slide-connectors" viewBox="0 0 1280 720" aria-hidden="true">']
         for cn in cns:
-            route = G.route_connector(cn, ctx.rects, top_ids)
+            route = G.route_connector(cn, ctx.rects, top_ids, G.Rect(0, 0, 1280, 720))
             ctx.connectors[cn["id"]] = {"frame": None, **route}
             svg.append(connector_svg(cn, route, "cn-" + slide["slideId"]))
         svg.append("</svg>")

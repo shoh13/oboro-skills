@@ -432,7 +432,38 @@ def point_at(points: list[tuple[float, float]], t: float) -> tuple[float, float,
     return points[-1][0], points[-1][1], True
 
 
-def route_connector(cn: dict, rects: dict[str, Rect], siblings: list[str]) -> dict:
+def place_label(spec: dict, points: list[tuple[float, float]], obstacles: list[Rect], bounds: Rect | None) -> dict:
+    """ラベルを、指定の位置 t から順に経路上の候補と線の両側を試し、図形にも枠外にもかからない位置へ置く。"""
+    text = spec["text"]
+    off = spec.get("offset") or {}
+    bg_w = text_width(text, 13) + 6 + 2 * LABEL_PAD
+    t0 = float(spec.get("t", 0.5))
+    fallback = None
+    for t in (t0, 0.5, 0.3, 0.7, 0.15, 0.85):
+        px, py, horizontal = point_at(points, t)
+        dx = float(off.get("dx", 0 if horizontal else 10))
+        dy = float(off.get("dy", -10 if horizontal else 0))
+        for side in (1, -1):
+            x = px + dx if side > 0 or horizontal else px - abs(dx) - bg_w + 6
+            y = py + (dy if side > 0 or not horizontal else -dy + 4)
+            box = Rect(x - 6, y - 13 / 2 - 5, bg_w, 23)
+            if bounds is not None and (box.x < bounds.x + 2 or box.right > bounds.right - 2 or box.y < bounds.y + 2 or box.bottom > bounds.bottom - 2):
+                continue
+            cand = {"x": x, "y": y, "text": text}
+            fallback = fallback or cand
+            if not any(not (box.right <= o.x or o.right <= box.x or box.bottom <= o.y or o.bottom <= box.y) for o in obstacles):
+                return cand
+    if fallback:
+        return fallback
+    px, py, horizontal = point_at(points, t0)
+    x, y = px + float(off.get("dx", 0 if horizontal else 10)), py + float(off.get("dy", -10 if horizontal else 0))
+    if bounds is not None:
+        x = max(bounds.x + 8, min(bounds.right - bg_w + 4, x))
+        y = max(bounds.y + 14, min(bounds.bottom - 8, y))
+    return {"x": x, "y": y, "text": text}
+
+
+def route_connector(cn: dict, rects: dict[str, Rect], siblings: list[str], bounds: Rect | None = None) -> dict:
     """コネクタ 1 本の経路とラベル位置を求める。"""
     a = rects[cn["from"]["nodeId"]]
     b = rects[cn["to"]["nodeId"]]
@@ -458,7 +489,5 @@ def route_connector(cn: dict, rects: dict[str, Rect], siblings: list[str]) -> di
         points = route_orthogonal(start, s_side, end, e_side, obstacles)
     label = None
     if cn.get("label") and cn["label"].get("text"):
-        lx, ly, horizontal = point_at(points, float(cn["label"].get("t", 0.5)))
-        off = cn["label"].get("offset") or {}
-        label = {"x": lx + float(off.get("dx", 0 if horizontal else 10)), "y": ly + float(off.get("dy", -10 if horizontal else 0)), "text": cn["label"]["text"]}
+        label = place_label(cn["label"], points, [rects[i] for i in siblings if i in rects], bounds)
     return {"points": points, "label": label, "startSide": s_side, "endSide": e_side}
