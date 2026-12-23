@@ -211,6 +211,7 @@
   function renderAdorner(ghost) {
     const ad = $('#adorner');
     if (st.mode !== 'deck' || !st.doc) { ad.innerHTML = ''; return; }
+    if (!ghost && drag && drag.ghost) ghost = drag.ghost;  // ドラッグ中にプレビューの描画が終わっても仮位置を保つ
     const parts = [];
     const sv = st.view;
     if ($('#diag-safe').checked) {
@@ -253,7 +254,7 @@
           : `<div class="ad-guide" style="left:${sv.panX}px;top:${g.pos * sv.scale + sv.panY}px;width:${1280 * sv.scale}px;height:1px"></div>`);
       }
       for (const gp of drag.gaps || []) {
-        const r = ghost[st.sel[0]] || drag.box;
+        const r = (ghost && ghost[st.sel[0]]) || drag.box;
         const at = gp.axis === 'h' ? { x: r.x + r.w + 4, y: r.y + r.h / 2 } : { x: r.x + r.w / 2, y: r.y + r.h + 4 };
         parts.push(`<div class="ad-gap" style="left:${at.x * sv.scale + sv.panX}px;top:${at.y * sv.scale + sv.panY}px">${gp.gap}px</div>`);
       }
@@ -407,18 +408,18 @@
     const now = performance.now();
     if (now - livePreviewAt > 70) {
       livePreviewAt = now;
-      const steps = dragSteps();
+      const steps = dragSteps(drag);
       if (steps.length) {
         const tmp = SM.clone(ir());
         try { SM.applyOps(tmp, steps); requestPreview(tmp); } catch (e) { /* 途中の形は描かない */ }
       }
     }
   }
-  function dragSteps() {
-    if (!drag) return [];
-    if (drag.mode === 'rotate' && drag.deg !== undefined) return [{ op: 'set', path: drag.info.path.concat(['transform', 'rotationDeg']), value: drag.deg }];
-    if (!drag.ghost) return [];
-    return Object.entries(drag.ghost).flatMap(([id, r]) => rectSteps(id, r));
+  function dragSteps(d) {
+    if (!d) return [];
+    if (d.mode === 'rotate' && d.deg !== undefined) return [{ op: 'set', path: d.info.path.concat(['transform', 'rotationDeg']), value: d.deg }];
+    if (!d.ghost) return [];
+    return Object.entries(d.ghost).flatMap(([id, r]) => rectSteps(id, r));
   }
   function onPointerUp(ev) {
     if (!drag) return;
@@ -445,13 +446,10 @@
         const target = container.indexOf(others[index]) >= 0 ? container.indexOf(others[index]) - (container.indexOf(others[index]) > container.findIndex(n => n.id === ids[0]) ? 1 : 0) : container.length - 1;
         tx({ intentTag: 'node.geometry', summary: '並び順を変更', steps: [{ op: 'move', path: stack.path.concat([ids[0]]), index: Math.max(0, target) }] });
       } else {
-        tx({ intentTag: 'node.geometry', summary: `${ids.length} 個を移動`, steps: dragSteps() });
+        tx({ intentTag: 'node.geometry', summary: `${ids.length} 個を移動`, steps: dragSteps(d) });
       }
     } else if (d.mode === 'resize' || d.mode === 'rotate') {
-      drag = d;
-      const steps = dragSteps();
-      drag = null;
-      tx({ intentTag: 'node.geometry', summary: d.mode === 'resize' ? 'サイズを変更' : '回転', steps });
+      tx({ intentTag: 'node.geometry', summary: d.mode === 'resize' ? 'サイズを変更' : '回転', steps: dragSteps(d) });
     }
     requestPreview();
     renderAdorner();
@@ -991,7 +989,7 @@
   }
   function onPanelChange(ev) {
     const el = ev.target;
-    const s = slide();
+    const s = st.mode === 'deck' ? slide() : null;
     if (el.dataset.f && st.sel.length === 1) {
       const info = nodeInfo(st.sel[0]);
       const path = info.path.concat(el.dataset.f.split('.'));

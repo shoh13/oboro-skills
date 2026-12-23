@@ -148,7 +148,20 @@ _SECTION_ATTR_RE = re.compile(r"data-section-id\s*=\s*[\"']?([A-Za-z0-9_-]+)")
 
 def normalize_annotation(raw: dict, index: int) -> dict:
     """Orca の注釈 1 件を、Sidecar のピン表示に要る形へ寄せる（フィールド名の違いは吸収する）。"""
-    blob = json.dumps(raw, ensure_ascii=False)
+    strings: list[str] = []
+
+    def collect(v) -> None:
+        if isinstance(v, str):
+            strings.append(v)
+        elif isinstance(v, dict):
+            for x in v.values():
+                collect(x)
+        elif isinstance(v, list):
+            for x in v:
+                collect(x)
+
+    collect(raw)
+    blob = "\n".join(strings)
     text = next((raw.get(k) for k in ("comment", "note", "text", "body", "message") if isinstance(raw.get(k), str)), "")
     node = _NODE_ATTR_RE.search(blob)
     section = _SECTION_ATTR_RE.search(blob)

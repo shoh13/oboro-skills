@@ -1,0 +1,17 @@
+[
+  {"name": "move-box", "steps": [
+    {"op": "set", "path": ["slides", "sl_03", "nodes", "nd_diag03", "nodes", "nd_box_redis", "transform", "y"], "value": 200}]},
+  {"name": "slide-structure", "steps": [
+    {"op": "insert", "path": ["slides"], "index": 1, "value": {"slideId": "sl_new", "sectionId": "sec-new", "layoutId": "ly_blank_canvas", "hidden": false, "nodes": [], "connectors": [], "fragments": []}},
+    {"op": "move", "path": ["slides", "sl_06"], "index": 0},
+    {"op": "remove", "path": ["slides", "sl_02", "nodes", "nd_note02"]},
+    {"op": "set", "path": ["slides", "sl_07", "hidden"], "value": false}]},
+  {"name": "notes-and-tokens", "steps": [
+    {"op": "unset", "path": ["slides", "sl_01", "speakerNotes"]},
+    {"op": "set", "path": ["meta", "tokenOverrides", "--accent"], "value": "#0B5CAD"},
+    {"op": "set", "path": ["slides", "sl_03", "fragments", 0, "targets", 0, "effect"], "value": "emphasize"}]},
+  {"name": "connector-and-list-item", "steps": [
+    {"op": "set", "path": ["slides", "sl_03", "nodes", "nd_diag03", "connectors", "cn_redis_db", "routing"], "value": "elbow"},
+    {"op": "set", "path": ["slides", "sl_03", "nodes", "nd_bullets03", "blocks", 0, "items", "li_02", "runs", 1, "text"], "value": ": 5 分間共有する。"},
+    {"op": "insert", "path": ["slides", "sl_03", "nodes", "nd_diag03", "connectors"], "value": {"id": "cn_edge_db", "from": {"nodeId": "nd_box_edge", "anchor": {"side": "right", "t": 0.5}}, "to": {"nodeId": "nd_box_db", "anchor": {"side": "right", "t": 0.5}}, "routing": "orthogonal", "markerEnd": "arrow"}}]}
+]

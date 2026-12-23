@@ -5,11 +5,15 @@ from __future__ import annotations
 
 import copy
 import importlib.util
+import io
 import json
+import os
 import subprocess
 import sys
 import tempfile
 import unittest
+import xml.etree.ElementTree as ET
+import zipfile
 from pathlib import Path
 
 SCRIPTS_DIR = Path(__file__).resolve().parent
@@ -17,6 +21,9 @@ sys.path.insert(0, str(SCRIPTS_DIR))
 
 import compile_deck  # noqa: E402
 import deck_chart  # noqa: E402
+import deck_lessons  # noqa: E402
+import export_pptx  # noqa: E402
+import import_deck_v1  # noqa: E402
 import deck_geometry as G  # noqa: E402
 import deck_merge  # noqa: E402
 import deck_patch  # noqa: E402
@@ -367,6 +374,152 @@ class ChartTest(unittest.TestCase):
         self.assertIn(("hatch", "token:--border-strong"), multi["patterns"], "2 系列目はモノクロでも区別できる塗りパターンを使う")
 
 
+def _tx(steps, inverse, actor="human"):
+    return {"actor": actor, "intentTag": "x", "steps": steps, "inverseSteps": inverse}
+
+
+class LessonExtractorTest(unittest.TestCase):
+    def test_patterns_from_transactions(self):
+        ir = sample_ir()
+        chart2 = copy.deepcopy(node(ir, "sl_04", "nd_chart_latency"))
+        chart2["id"] = "nd_chart2"
+        ir["slides"][3]["nodes"].append(chart2)
+        ct = lambda nid: _tx([{"op": "set", "path": ["slides", "sl_04", "nodes", nid, "spec", "chartType"], "value": "bar-horizontal"}],  # noqa: E731
+                             [{"op": "set", "path": ["slides", "sl_04", "nodes", nid, "spec", "chartType"], "value": "bar"}])
+        blocks6 = [{"type": "bulletList", "items": [{"itemId": f"li_x{i}", "runs": [{"text": "x"}]} for i in range(6)]}]
+        blocks4 = [{"type": "bulletList", "items": blocks6[0]["items"][:4]}]
+        trim = lambda sid, nid: _tx([{"op": "set", "path": ["slides", sid, "nodes", nid, "blocks"], "value": blocks4}],  # noqa: E731
+                                    [{"op": "set", "path": ["slides", sid, "nodes", nid, "blocks"], "value": blocks6}])
+        txs = [
+            ct("nd_chart_latency"), ct("nd_chart2"),
+            trim("sl_03", "nd_bullets03"), trim("sl_06", "nd_prim06"),
+            _tx([{"op": "set", "path": ["slides", "sl_06", "layoutId"], "value": "ly_visual_split"}], [{"op": "set", "path": ["slides", "sl_06", "layoutId"], "value": "ly_two_column"}]),
+            _tx([{"op": "set", "path": ["meta", "tokenOverrides", "--ink-muted"], "value": "#3F434A"}], [{"op": "unset", "path": ["meta", "tokenOverrides", "--ink-muted"]}]),
+            _tx([{"op": "set", "path": ["slides", "sl_01", "layoutId"], "value": "ly_visual_split"}], [{"op": "set", "path": ["slides", "sl_01", "layoutId"], "value": "ly_statement"}], actor="ai"),
+        ]
+        cands = {c["pattern"]: c for c in deck_lessons.extract_candidates(txs, ir)}
+        self.assertEqual(sorted(cands), ["chart-horizontal", "overset-trim", "token-contrast", "visual-split"])
+        self.assertIn("最長 13 文字", cands["chart-horizontal"]["before"])
+        self.assertEqual(cands["overset-trim"]["before"], "1 スライドの箇条書き 6 項目（枠溢れ）")
+        self.assertIn("ly_two_column・ly_visual_split", cands["overset-trim"]["trigger"])
+        self.assertEqual(cands["visual-split"]["evidence"], "1 枚のスライド", "AI の Transaction は数えない")
+        self.assertIn("(8.62:1)", cands["token-contrast"]["after"])
+        self.assertEqual(deck_lessons.extract_candidates(txs[:1], ir), [], "チャート 1 枚だけでは傾向にしない")
+
+    def test_duplicate_detection_suggests_replacement(self):
+        cands = [{"rule": "日本語ラベルが 5 文字以上の棒グラフは、最初から水平棒グラフを選ぶ。"}]
+        existing = [{"id": "les-1", "rule": "日本語ラベルが長い棒グラフは、最初から水平棒グラフを選ぶ。"}, {"id": "les-2", "rule": "表は 6 列までにする。"}]
+        out = deck_lessons.attach_duplicates(cands, existing)
+        self.assertEqual(out[0]["duplicateOf"]["id"], "les-1")
+        self.assertNotIn("duplicateOf", deck_lessons.attach_duplicates(cands, existing[1:])[0])
+
+
+class PptxExportTest(unittest.TestCase):
+    def setUp(self):
+        self.tokens = compile_deck.load_theme_tokens("swiss-technical", data_dir=Path(tempfile.mkdtemp()))
+
+    def test_package_is_well_formed_and_complete(self):
+        ir = sample_ir()
+        png = "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg=="
+        ir["assets"]["img_logo"] = {"mime": "image/png", "width": 1, "height": 1, "dataUri": "data:image/png;base64," + png}
+        ir["slides"][0]["nodes"].append({"id": "nd_logo", "kind": "image", "mediaId": "img_logo", "alt": "ロゴ", "transform": {"x": 1100, "y": 40, "w": 120, "h": 40}})
+        data = export_pptx.export_pptx_bytes(ir, self.tokens)
+        self.assertEqual(data, export_pptx.export_pptx_bytes(ir, self.tokens), "同じ入力から同じバイト列")
+        with zipfile.ZipFile(io.BytesIO(data)) as z:
+            names = set(z.namelist())
+            types = ET.fromstring(z.read("[Content_Types].xml"))
+            overrides = {o.get("PartName") for o in types if o.tag.endswith("Override")}
+            defaults = {d.get("Extension") for d in types if d.tag.endswith("Default")}
+            for name in names:
+                if name.endswith((".xml", ".rels")):
+                    root = ET.fromstring(z.read(name))
+                    if name.endswith(".xml") and name != "[Content_Types].xml":
+                        self.assertIn("/" + name, overrides, name)
+                    if name.endswith(".rels"):
+                        base = name.replace("_rels/", "").replace(".rels", "")
+                        folder = base.rsplit("/", 1)[0] if "/" in base else ""
+                        for rel in root:
+                            target = os.path.normpath(os.path.join(folder, rel.get("Target"))).replace(os.sep, "/")
+                            self.assertIn(target, names, f"{name} -> {rel.get('Target')}")
+                else:
+                    self.assertIn(name.rsplit(".", 1)[1], defaults)
+            self.assertIn("ppt/media/image1.png", names)
+            pres = z.read("ppt/presentation.xml").decode()
+            self.assertIn('<p:sldSz cx="12192000" cy="6858000"/>', pres)
+            self.assertEqual(pres.count("<p:sldId "), 7)
+            self.assertIn('show="0"', z.read("ppt/slides/slide7.xml").decode(), "hidden: true は発表時に表示しないスライドにする")
+            s3 = z.read("ppt/slides/slide3.xml").decode()
+            self.assertIn("<a:chExt", s3)
+            self.assertIn('<a:tailEnd type="triangle"/>', s3)
+            self.assertIn("cache miss", s3)
+            s4 = z.read("ppt/slides/slide4.xml").decode()
+            self.assertIn("目標上限 120ms", s4)
+            self.assertIn('<a:srgbClr val="C41E16"/>', s4)
+            self.assertIn("<a:tbl>", z.read("ppt/slides/slide5.xml").decode())
+            self.assertIn("まず Edge 層で", z.read("ppt/notesSlides/notesSlide3.xml").decode())
+
+    def test_cli_exports_from_html(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            out = Path(tmp) / "deck.pptx"
+            r = subprocess.run([sys.executable, str(SCRIPTS_DIR / "export_pptx.py"), str(SAMPLE_HTML), "-o", str(out)], capture_output=True, text=True)
+            self.assertEqual(r.returncode, 0, r.stderr)
+            self.assertTrue(zipfile.is_zipfile(out))
+            r = subprocess.run([sys.executable, str(SCRIPTS_DIR / "export_pptx.py"), str(FIXTURES / "html-deck-sample.html"), "-o", str(out)], capture_output=True, text=True)
+            self.assertEqual(r.returncode, 1)
+            self.assertIn("import_deck_v1.py", r.stderr)
+
+    @unittest.skipUnless(importlib.util.find_spec("pptx") is not None, "python-pptx not installed")
+    def test_python_pptx_reads_shapes_and_notes(self):
+        from pptx import Presentation
+
+        prs = Presentation(io.BytesIO(export_pptx.export_pptx_bytes(sample_ir(), self.tokens)))
+        self.assertEqual((prs.slide_width, prs.slide_height, len(prs.slides)), (12192000, 6858000, 7))
+        texts = [sh.text_frame.text for sh in prs.slides[0].shapes if sh.has_text_frame]
+        self.assertIn("読取キャッシュ基盤の 3 段階設計", texts)
+        self.assertTrue(prs.slides[2].notes_slide.notes_text_frame.text.startswith("まず Edge 層"))
+
+
+class ImportV1Test(unittest.TestCase):
+    def test_v1_fixture_becomes_editable_v2_deck(self):
+        ir, warnings = import_deck_v1.import_v1((FIXTURES / "html-deck-sample.html").read_text(encoding="utf-8"), Path(tempfile.mkdtemp()))
+        self.assertEqual(S.validate(ir), [])
+        self.assertEqual([s["layoutId"] for s in ir["slides"]], ["ly_cover", "ly_kpi_strip", "ly_visual_split", "ly_two_column"])
+        self.assertEqual(warnings, [])
+        kpis = [n for n in ir["slides"][1]["nodes"] if n["kind"] == "kpi-card"]
+        self.assertEqual([(k["label"], k["value"]) for k in kpis], [("API P95 BUDGET", "120ms"), ("EDGE PAYLOAD", "200KB"), ("TTL JITTER", "±10%")])
+        frame = next(n for n in ir["slides"][2]["nodes"] if n["kind"] == "diagram-frame")
+        self.assertEqual(len(frame["nodes"]), 3)
+        self.assertEqual([(c["from"]["anchor"]["side"], c["to"]["anchor"]["side"]) for c in frame["connectors"]], [("bottom", "top")] * 2)
+        self.assertEqual(frame["nodes"][1]["style"]["stroke"], "token:--accent")
+        self.assertEqual(frame["nodes"][0]["blocks"][0]["styleRole"], "labelStrong")
+        body = next(n for n in ir["slides"][2]["nodes"] if n.get("slotId") == "body")
+        self.assertEqual(body["blocks"][0]["items"][0]["runs"][0], {"text": "Edge 層", "bold": True})
+        cols = [n for n in ir["slides"][3]["nodes"] if n.get("slotId") in ("primary", "secondary")]
+        self.assertEqual(cols[0]["blocks"][0], {"type": "h", "styleRole": "labelStrong", "runs": [{"text": "運用上の留保事項"}]})
+        self.assertEqual(ir["slides"][0]["nodes"][-1]["blocks"][0]["runs"][0]["text"], "バックエンド基盤チーム · 2026-12-22")
+        self.assertEqual(ir["slides"][1]["footerText"], "数値制約の要約")
+
+    def test_unknown_svg_falls_back_to_image_and_cli_guards(self):
+        html = (FIXTURES / "html-deck-sample.html").read_text(encoding="utf-8").replace("<line ", '<circle cx="1" cy="1" r="1" fill="var(--accent)"/><line ', 1)
+        ir, warnings = import_deck_v1.import_v1(html, Path(tempfile.mkdtemp()))
+        img = next(n for n in ir["slides"][2]["nodes"] if n.get("slotId") == "visual")
+        self.assertEqual(img["kind"], "image")
+        self.assertTrue(any("画像" in w for w in warnings))
+        self.assertTrue(ir["assets"][img["mediaId"]]["dataUri"].startswith("data:image/svg+xml;base64,"))
+        with tempfile.TemporaryDirectory() as tmp:
+            src = Path(tmp) / "v1.html"
+            src.write_text(html, encoding="utf-8")
+            r = subprocess.run([sys.executable, str(SCRIPTS_DIR / "import_deck_v1.py"), str(src), "-o", str(src)], capture_output=True, text=True)
+            self.assertEqual(r.returncode, 1)
+            out = Path(tmp) / "v2.html"
+            r = subprocess.run([sys.executable, str(SCRIPTS_DIR / "import_deck_v1.py"), str(src), "-o", str(out)], capture_output=True, text=True)
+            self.assertEqual(r.returncode, 0, r.stderr)
+            self.assertEqual(qa_check.run_qa(out, driver="static")[1]["violations"], [])
+            r = subprocess.run([sys.executable, str(SCRIPTS_DIR / "import_deck_v1.py"), str(out), "-o", str(Path(tmp) / "again.html")], capture_output=True, text=True)
+            self.assertEqual(r.returncode, 1)
+            self.assertIn("v2.0", r.stderr)
+
+
 @unittest.skipUnless(_has_playwright(), "playwright not installed")
 class DeckPlaywrightTest(unittest.TestCase):
     def test_v2_fixture_passes_playwright_qa_with_a4_landscape_pdf(self):
@@ -380,6 +533,15 @@ class DeckPlaywrightTest(unittest.TestCase):
             labels = {r["viewportLabel"]: r for r in report["browser"]}
             self.assertEqual(labels["print-a4-landscape"]["printHiddenSteps"], [])
             self.assertEqual(labels["desktop-1280"]["nodeOversetCount"], 0)
+
+    def test_imported_v1_deck_passes_playwright_qa(self):
+        ir, _ = import_deck_v1.import_v1((FIXTURES / "html-deck-sample.html").read_text(encoding="utf-8"), Path(tempfile.mkdtemp()))
+        with tempfile.TemporaryDirectory() as tmp:
+            out = Path(tmp) / "imported.html"
+            compile_deck.compile_to_file(ir, out, data_dir=Path(tmp))
+            code, report = qa_check.run_qa(out, driver="playwright")
+            self.assertEqual(code, 0, report["violations"])
+            self.assertEqual(report["pdf"]["pageCount"], 4)
 
     def test_node_overset_and_runtime_fragments(self):
         from playwright.sync_api import sync_playwright

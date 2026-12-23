@@ -29,15 +29,17 @@ def _contrast(a: str, b: str) -> float | None:
 
 
 def _pairs(tx: dict):
-    """(step, 逆操作で分かる変更前の値) を返す。"""
-    before = {}
-    for inv in tx.get("inverseSteps", []) or []:
-        if isinstance(inv, dict) and isinstance(inv.get("path"), list):
-            before.setdefault(json.dumps(inv["path"], ensure_ascii=False), inv)
-    for st in tx.get("steps", []) or []:
-        if isinstance(st, dict) and isinstance(st.get("path"), list):
-            inv = before.get(json.dumps(st["path"], ensure_ascii=False))
-            yield st, (inv.get("value") if inv and inv.get("op") == "set" else None)
+    """(step, 変更前の値) を返す。inverseSteps は steps と逆順で 1 対 1 に並ぶ（model.js / deck_patch.apply_ops と同じ）。"""
+    steps = [st for st in tx.get("steps", []) or [] if isinstance(st, dict) and isinstance(st.get("path"), list)]
+    inverses = list(reversed(tx.get("inverseSteps", []) or []))
+    if len(inverses) != len(steps):
+        inverses = [None] * len(steps)
+    first_old: dict[str, object] = {}
+    for st, inv in zip(steps, inverses):
+        key = json.dumps(st["path"], ensure_ascii=False)
+        old = inv.get("value") if isinstance(inv, dict) and inv.get("op") == "set" else None
+        # 同じ場所を 1 つの Transaction で何度も変えたとき（結合された入力など）は、最初の変更前の値を使う
+        yield st, first_old.setdefault(key, old)
 
 
 def _find_node(ir: dict | None, node_id: str) -> dict | None:

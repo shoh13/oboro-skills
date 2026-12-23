@@ -1,64 +1,76 @@
+"""shitate Sidecar のサーバ API・画面の計算部分・Playwright による実操作の試験。"""
+
 from __future__ import annotations
 
+import http.client
 import importlib.util
 import json
 import os
-from pathlib import Path
 import re
 import shutil
+import stat
 import subprocess
 import sys
 import tempfile
 import threading
+import time
 import unittest
-from unittest.mock import patch
 import urllib.error
 import urllib.request
+import zipfile
+from pathlib import Path
+from unittest.mock import patch
 
 SCRIPTS_DIR = Path(__file__).resolve().parent
 if str(SCRIPTS_DIR) not in sys.path:
     sys.path.insert(0, str(SCRIPTS_DIR))
 
+import deck_patch  # noqa: E402
+import deck_schema as S  # noqa: E402
+import qa_check  # noqa: E402
 import workbench  # noqa: E402
-import workbench_io  # noqa: E402
 
 WORKBENCH_SCRIPT = SCRIPTS_DIR / "workbench.py"
-QA_SCRIPT = SCRIPTS_DIR / "qa_check.py"
-REFLEXION_SCRIPT = SCRIPTS_DIR / "reflexion.py"
-UI_HTML = SCRIPTS_DIR / "workbench_ui.html"
-FIXTURE_HTML = SCRIPTS_DIR / "fixtures" / "visual-explainer-sample.html"
+WEB_DIR = SCRIPTS_DIR / "workbench_web"
+DOC_FIXTURE = SCRIPTS_DIR / "fixtures" / "visual-explainer-sample.html"
+DECK_FIXTURE = SCRIPTS_DIR / "fixtures" / "html-deck-v2-sample.html"
+SAMPLE_IR = SCRIPTS_DIR / "fixtures" / "deck-ir-sample.json"
 
 
 def _has_playwright() -> bool:
-    return (
-        importlib.util.find_spec("playwright") is not None
-        and importlib.util.find_spec("playwright.sync_api") is not None
-    )
+    return importlib.util.find_spec("playwright") is not None and importlib.util.find_spec("playwright.sync_api") is not None
 
 
-def _request(
-    url: str,
-    method: str = "GET",
-    body: bytes | None = None,
-    headers: dict[str, str] | None = None,
-) -> tuple[int, dict[str, str], bytes]:
+def _request(url: str, method: str = "GET", body: bytes | None = None, headers: dict[str, str] | None = None) -> tuple[int, dict[str, str], bytes]:
     req = urllib.request.Request(url, data=body, method=method, headers=headers or {})
     try:
-        with urllib.request.urlopen(req, timeout=15) as resp:
+        with urllib.request.urlopen(req, timeout=30) as resp:
             return resp.status, dict(resp.headers.items()), resp.read()
     except urllib.error.HTTPError as err:
         with err:
             return err.code, dict(err.headers.items()), err.read()
 
 
+def _post(srv, path: str, payload: dict, headers: dict | None = None) -> tuple[int, dict]:
+    status, _, body = _request(f"{srv.base_url}{path}", "POST", json.dumps(payload).encode("utf-8"),
+                               {"Content-Type": "application/json", **(headers or {})})
+    return status, json.loads(body.decode("utf-8"))
+
+
+def _get_json(srv, path: str) -> dict:
+    status, _, body = _request(f"{srv.base_url}{path}")
+    assert status == 200, (status, body[:200])
+    return json.loads(body.decode("utf-8"))
+
+
 class _ServerFixture:
-    def __init__(self, target: Path, host: str = "127.0.0.1", qa_driver: str = "static") -> None:
-        self.server = workbench.create_server(target, host=host, port=0, qa_driver=qa_driver)
+    def __init__(self, target: Path, host: str = "127.0.0.1", qa_driver: str = "static", data_dir: Path | None = None) -> None:
+        self.server = workbench.create_server(target, host=host, port=0, qa_driver=qa_driver, data_dir=data_dir)
         self.port = self.server.server_address[1]
         self.base_url = workbench.server_url(host, self.port).rstrip("/")
         self.thread = threading.Thread(target=self.server.serve_forever, daemon=True)
 
-    def __enter__(self) -> _ServerFixture:
+    def __enter__(self) -> "_ServerFixture":
         self.thread.start()
         return self
 
@@ -68,435 +80,480 @@ class _ServerFixture:
         self.thread.join(timeout=5)
 
 
-class WorkbenchServerTest(unittest.TestCase):
+class _Tmp(unittest.TestCase):
     def setUp(self) -> None:
         self._tmp = tempfile.TemporaryDirectory()
         self.tmp = Path(self._tmp.name)
-        self.target = self.tmp / "sample.html"
-        shutil.copy2(FIXTURE_HTML, self.target)
+        self.data_dir = self.tmp / "shitate-data"
+        self.doc = self.tmp / "doc.html"
+        self.deck = self.tmp / "deck.html"
+        shutil.copy2(DOC_FIXTURE, self.doc)
+        shutil.copy2(DECK_FIXTURE, self.deck)
+        self._env = patch.dict(os.environ, {"SHITATE_DATA_DIR": str(self.data_dir)})
+        self._env.start()
 
     def tearDown(self) -> None:
+        self._env.stop()
         self._tmp.cleanup()
 
-    def test_ui_html_is_offline_self_contained(self) -> None:
-        text = UI_HTML.read_text(encoding="utf-8")
-        self.assertIsNone(re.search(r"""(?:https?:)?//""", text, re.I))
 
-    def test_refuses_non_loopback_host(self) -> None:
+class WebAssetsTest(unittest.TestCase):
+    def test_ui_is_offline_without_inline_scripts_or_orca_duplicate_controls(self) -> None:
+        html = (WEB_DIR / "index.html").read_text(encoding="utf-8")
+        for name in ("index.html", "app.js", "model.js", "sidecar.css"):
+            text = (WEB_DIR / name).read_text(encoding="utf-8")
+            self.assertIsNone(re.search(r"https?://", text), name)
+        self.assertIsNone(re.search(r"<script(?![^>]*\bsrc=)[^>]*>", html), "CSP の script-src 'self' で動くよう、インラインスクリプトを置かない")
+        for removed in ("vp-desktop", "vp-mobile", "comment-input", "btn-add-comment", "panel-prompt", "btn-copy-prompt", "prompt-output"):
+            self.assertNotIn(removed, html, f"Orca と重複する {removed} は削除済み")
+        app = (WEB_DIR / "app.js").read_text(encoding="utf-8")
+        self.assertNotIn("__wb_ephemeral", app)
+        self.assertNotIn("contentEditable = ", app)
+        self.assertFalse((SCRIPTS_DIR / "workbench_ui.html").exists())
+
+    @unittest.skipUnless(shutil.which("node"), "node is required for the model checks")
+    def test_model_js_matches_deck_patch_and_produces_valid_ir(self) -> None:
+        proc = subprocess.run(["node", str(WEB_DIR / "web_checks.cjs")], capture_output=True, text=True, timeout=60)
+        self.assertEqual(proc.returncode, 0, proc.stderr)
+        out = json.loads(proc.stdout)
+        ir = json.loads(SAMPLE_IR.read_text(encoding="utf-8"))
+        for case in json.loads((SCRIPTS_DIR / "fixtures" / "step-cases.json").read_text(encoding="utf-8")):
+            work = json.loads(json.dumps(ir))
+            deck_patch.apply_ops(work, case["steps"])
+            self.assertEqual(work, out["cases"][case["name"]], f"{case['name']}: JS と Python の Step 適用結果が一致する")
+        for name, result in out["irs"].items():
+            self.assertEqual(S.validate(result), [], name)
+
+
+class ServerSecurityTest(_Tmp):
+    def test_refuses_non_loopback_bind_host(self) -> None:
         for host in ("0.0.0.0", "192.168.1.10", "example.com"):
-            with self.subTest(host=host):
-                with self.assertRaises(ValueError):
-                    workbench.create_server(self.target, host=host)
-
-        proc = subprocess.run(
-            [sys.executable, str(WORKBENCH_SCRIPT), str(self.target), "--host", "0.0.0.0", "--no-open"],
-            capture_output=True,
-            text=True,
-        )
+            with self.subTest(host=host), self.assertRaises(ValueError):
+                workbench.create_server(self.doc, host=host)
+        proc = subprocess.run([sys.executable, str(WORKBENCH_SCRIPT), str(self.doc), "--host", "0.0.0.0", "--no-open"], capture_output=True, text=True)
         self.assertNotEqual(proc.returncode, 0)
         self.assertIn("non-loopback", proc.stderr)
 
-    def test_get_endpoints_and_user_theme_presets(self) -> None:
-        data_dir = self.tmp / "shitate-data"
-        themes_dir = data_dir / "themes"
-        themes_dir.mkdir(parents=True)
-        (themes_dir / "editorial-quiet.md").write_text(
-            "```css\n:root {\n  --accent: #123456;\n}\n```\n",
-            encoding="utf-8",
-        )
-        (themes_dir / "custom-sand.md").write_text(
-            "```css\n:root {\n  --surface-page: #F5EFE6;\n  --accent: #8C4A27;\n}\n```\n",
-            encoding="utf-8",
-        )
-
-        with patch.dict(os.environ, {"SHITATE_DATA_DIR": str(data_dir)}):
-            with _ServerFixture(self.target) as srv:
-                status, headers, body = _request(f"{srv.base_url}/")
-                self.assertEqual(status, 200)
-                self.assertEqual(headers.get("Cache-Control"), "no-store")
-                self.assertIn(b"SHITATE SIDECAR", body)
-
-                status, headers, body = _request(f"{srv.base_url}/doc")
-                self.assertEqual(status, 200)
-                self.assertEqual(headers.get("Cache-Control"), "no-store")
-                self.assertEqual(body, self.target.read_bytes())
-
-                status, _, body = _request(f"{srv.base_url}/api/meta")
-                self.assertEqual(status, 200)
-                meta = json.loads(body.decode("utf-8"))
-                self.assertEqual(meta["fileName"], "sample.html")
-                self.assertEqual(meta["docType"], "visual-explainer")
-                self.assertEqual(meta["theme"], "editorial-quiet")
-                self.assertEqual(len(meta["sections"]), 4)
-                presets = {p["name"]: p for p in meta["presets"]}
-                self.assertEqual(presets["editorial-quiet"]["source"], "override")
-                self.assertEqual(presets["custom-sand"]["source"], "user")
-                self.assertEqual(presets["swiss-technical"]["source"], "bundled")
-
-                status, _, _ = _request(f"{srv.base_url}/missing")
-                self.assertEqual(status, 404)
-
-    def test_post_origin_check(self) -> None:
-        with _ServerFixture(self.target) as srv:
-            payload = b'{"driver":"static"}'
-            for bad_origin in (
-                "https://evil.example",
-                f"http://127.0.0.1:{srv.port + 1}",
-                "null",
-            ):
-                with self.subTest(origin=bad_origin):
-                    for endpoint in ("/api/save", "/api/qa", "/api/lesson"):
-                        status, _, body = _request(
-                            f"{srv.base_url}{endpoint}",
-                            method="POST",
-                            body=payload,
-                            headers={"Content-Type": "application/json", "Origin": bad_origin},
-                        )
-                        self.assertEqual(status, 403)
-                        self.assertIn("error", json.loads(body.decode("utf-8")))
-
-            for ok_origin in (f"http://127.0.0.1:{srv.port}", f"http://localhost:{srv.port}"):
-                with self.subTest(origin=ok_origin):
-                    status, _, body = _request(
-                        f"{srv.base_url}/api/qa",
-                        method="POST",
-                        body=payload,
-                        headers={"Content-Type": "application/json", "Origin": ok_origin},
-                    )
-                    self.assertEqual(status, 200)
-                    self.assertEqual(json.loads(body.decode("utf-8"))["verdict"], "UNVERIFIED_STATIC_ONLY")
-
-    def test_post_save_and_qa_validation_and_write_back(self) -> None:
-        with _ServerFixture(self.target) as srv:
-            bad_bodies = [
-                b"{not-json",
-                b'["array"]',
-                b'{"tokens":["not-dict"]}',
-                b'{"sections":"bad"}',
-                b'{"theme":123}',
-                b'{"tokens":{"--accent":"url(https://evil.example/a.css)"}}',
-                b'{"tokens":{"--accent":"#111; color: red"}}',
-                b'{"sections":{"sec-missing":"<p>x</p>"}}',
-            ]
-            for raw in bad_bodies:
-                with self.subTest(raw=raw):
-                    status, _, body = _request(
-                        f"{srv.base_url}/api/save",
-                        method="POST",
-                        body=raw,
-                        headers={"Content-Type": "application/json"},
-                    )
-                    self.assertEqual(status, 400)
-                    self.assertIn("error", json.loads(body.decode("utf-8")))
-
-            status, _, body = _request(
-                f"{srv.base_url}/api/qa",
-                method="POST",
-                body=b'{"driver":"bogus"}',
-                headers={"Content-Type": "application/json"},
-            )
+    def test_host_origin_content_type_and_static_allowlist(self) -> None:
+        with _ServerFixture(self.deck) as srv:
+            status, headers, body = _request(f"{srv.base_url}/")
+            self.assertEqual(status, 200)
+            self.assertIn("script-src 'self'", headers["Content-Security-Policy"])
+            self.assertEqual(headers["X-Content-Type-Options"], "nosniff")
+            self.assertIn(b'src="/web/app.js"', body)
+            status, headers, _ = _request(f"{srv.base_url}/web/model.js")
+            self.assertEqual((status, headers["Content-Type"]), (200, "text/javascript; charset=utf-8"))
+            for bad in ("/web/../workbench.py", "/web/web_checks.cjs", "/web/.hidden.js", "/web/missing.js"):
+                self.assertEqual(_request(f"{srv.base_url}{bad}")[0], 404, bad)
+            self.assertEqual(_request(f"{srv.base_url}/api/meta", headers={"Host": "evil.example:80"})[0], 403)
+            status, res = _post(srv, "/api/qa", {}, {"Origin": "http://evil.example"})
+            self.assertEqual(status, 403)
+            status, _, _ = _request(f"{srv.base_url}/api/qa", "POST", b"{}", {"Content-Type": "text/plain"})
             self.assertEqual(status, 400)
-            self.assertIn("error", json.loads(body.decode("utf-8")))
+            status, res = _post(srv, "/api/qa", {"driver": "rm -rf"})
+            self.assertEqual(status, 400)
 
-            save_payload = json.dumps(
-                {
-                    "tokens": {"--accent": "#9E1B14", "--surface-elevated": "#FFFFFF"},
-                    "sections": {},
-                    "theme": "swiss-technical",
-                }
-            ).encode("utf-8")
-            status, _, body = _request(
-                f"{srv.base_url}/api/save",
-                method="POST",
-                body=save_payload,
-                headers={"Content-Type": "application/json"},
-            )
+
+class DocumentModeTest(_Tmp):
+    def test_meta_preview_and_token_save_with_optimistic_lock(self) -> None:
+        with _ServerFixture(self.doc) as srv:
+            meta = _get_json(srv, "/api/meta")
+            self.assertEqual((meta["mode"], meta["docType"], meta["theme"]), ("document", "visual-explainer", "editorial-quiet"))
+            self.assertEqual(len(meta["sections"]), 4)
+            self.assertIn("swiss-technical", {p["name"] for p in meta["presets"]})
+            status, res = _post(srv, "/api/preview", {"tokens": {"--accent": "#9E1B14"}})
             self.assertEqual(status, 200)
-            res = json.loads(body.decode("utf-8"))
-            self.assertTrue(res["saved"])
-            self.assertEqual(res["bytes"], self.target.stat().st_size)
-            self.assertEqual(res["updatedTokens"], ["--accent"])
-            self.assertEqual(res["updatedSections"], [])
-            self.assertEqual(res["theme"], "swiss-technical")
+            self.assertIn("--accent: #9E1B14", res["html"])
+            self.assertNotIn("#9E1B14", self.doc.read_text(encoding="utf-8"), "プレビューはファイルを書き換えない")
+            status, res = _post(srv, "/api/save", {"baseFileHash": "0" * 64, "tokens": {"--accent": "#9E1B14"}})
+            self.assertEqual(status, 409)
+            self.assertEqual(res["currentFileHash"], meta["fileHash"])
+            status, res = _post(srv, "/api/save", {"baseFileHash": meta["fileHash"], "tokens": {"--accent": "#9E1B14"}, "theme": "swiss-technical"})
+            self.assertEqual(status, 200, res)
+            saved = self.doc.read_text(encoding="utf-8")
+            self.assertIn("--accent: #9E1B14", saved)
+            self.assertIn('data-theme="swiss-technical"', saved)
+            self.assertEqual(qa_check.run_qa(self.doc, driver="static")[1]["violations"], [])
+            status, res = _post(srv, "/api/save", {"baseFileHash": res["fileHash"], "tokens": {"--accent": "red; } body {"}})
+            self.assertEqual(status, 400)
 
-            saved_text = self.target.read_text(encoding="utf-8")
-            self.assertEqual(workbench_io.parse_root_tokens(saved_text)["--accent"], "#9E1B14")
-            self.assertIn('data-theme="swiss-technical"', saved_text)
-
-            status, _, body = _request(
-                f"{srv.base_url}/api/qa",
-                method="POST",
-                body=b"{}",
-                headers={"Content-Type": "application/json"},
-            )
+    def test_lesson_validation_replacement_and_bloat_warning(self) -> None:
+        valid = {"playbook": "visual-explainer", "theme": "editorial-quiet", "trigger": "トークン調整時", "before": "--accent: #2B485C",
+                 "after": "--accent: #9E1B14", "rule": "強調色は背景とのコントラスト 4.5:1 以上を維持する。"}
+        original = self.doc.read_bytes()
+        with _ServerFixture(self.doc, data_dir=self.data_dir) as srv:
+            for bad in ({**valid, "rule": "  "}, {**valid, "playbook": "x"}, {**valid, "theme": "../escape"}, {**valid, "trigger": ""}):
+                with self.subTest(bad=bad):
+                    self.assertEqual(_post(srv, "/api/lesson", bad)[0], 400)
+            self.assertFalse((self.data_dir / "lessons.jsonl").exists())
+            status, first = _post(srv, "/api/lesson", valid)
             self.assertEqual(status, 200)
-            qa_report = json.loads(body.decode("utf-8"))
-            self.assertEqual(qa_report["verdict"], "UNVERIFIED_STATIC_ONLY")
-            self.assertEqual(qa_report["violations"], [])
+            self.assertRegex(first["id"], r"^les-\d{8}-[0-9a-f]{6}$")
+            status, res = _post(srv, "/api/lesson", {**valid, "rule": "置き換え後の規則。", "replaceId": first["id"]})
+            self.assertEqual((status, res["total"], res["replaced"]), (200, 1, first["id"]))
+            self.assertEqual(_post(srv, "/api/lesson", {**valid, "replaceId": "les-unknown"})[0], 400)
+            seeded = [{"id": f"les-20261201-{i:06x}", "created_at": "2026-12-01T10:00:00+09:00", **valid} for i in range(30)]
+            (self.data_dir / "lessons.jsonl").write_text("".join(json.dumps(r, ensure_ascii=False) + "\n" for r in seeded), encoding="utf-8")
+            status, res = _post(srv, "/api/lesson", valid)
+            self.assertTrue(res["bloatWarning"])
+        self.assertEqual(self.doc.read_bytes(), original, "教訓の登録は対象 HTML を書き換えない")
 
-    def test_post_lesson_validation_persistence_and_bloat_warning(self) -> None:
-        data_dir = self.tmp / "lessons-data"
-        original_bytes = self.target.read_bytes()
-        valid_payload = {
-            "playbook": "visual-explainer",
-            "theme": "editorial-quiet",
-            "trigger": "visual-explainer のトークン調整時",
-            "before": "--accent: #2B485C",
-            "after": "--accent: #9E1B14",
-            "rule": "強調色は背景とのコントラスト 4.5:1 以上を維持し、警戒箇所だけ赤系を使う",
-        }
 
-        with patch.dict(os.environ, {"SHITATE_DATA_DIR": str(data_dir)}):
-            with _ServerFixture(self.target) as srv:
-                invalid_payloads = [
-                    {**valid_payload, "rule": "   "},
-                    {**valid_payload, "playbook": "unknown-playbook"},
-                    {**valid_payload, "theme": "../escape"},
-                    {**valid_payload, "theme": ""},
-                    {**valid_payload, "theme": None},
-                    {**valid_payload, "trigger": ""},
-                    {**valid_payload, "before": "  "},
-                    {**valid_payload, "after": ""},
-                ]
-                for bad in invalid_payloads:
-                    with self.subTest(bad=bad):
-                        status, _, body = _request(
-                            f"{srv.base_url}/api/lesson",
-                            method="POST",
-                            body=json.dumps(bad).encode("utf-8"),
-                            headers={"Content-Type": "application/json"},
-                        )
-                        self.assertEqual(status, 400)
-                        self.assertIn("error", json.loads(body.decode("utf-8")))
+class DeckModeTest(_Tmp):
+    def _ir(self) -> dict:
+        return S.extract_ir(self.deck.read_text(encoding="utf-8"))
 
-                self.assertFalse((data_dir / "lessons.jsonl").exists())
+    def test_meta_preview_thumbnails_and_schema_errors(self) -> None:
+        with _ServerFixture(self.deck) as srv:
+            meta = _get_json(srv, "/api/meta")
+            self.assertEqual(meta["mode"], "deck")
+            self.assertEqual(meta["irHash"], S.ir_sha256(meta["deckIr"]))
+            self.assertEqual(meta["schemaErrors"], [])
+            status, res = _post(srv, "/api/preview", {"deckIr": meta["deckIr"], "slideId": "sl_03", "step": 1})
+            self.assertEqual(status, 200)
+            self.assertIn("nd_box_redis", res["geometry"]["sl_03"])
+            self.assertEqual(len(res["connectors"]["sl_03"]["cn_edge_redis"]["points"]), 2)
+            status, res = _post(srv, "/api/preview", {"deckIr": meta["deckIr"], "slideIds": ["sl_01", "sl_07"]})
+            self.assertEqual(sorted(res["pages"]), ["sl_01", "sl_07"])
+            broken = json.loads(json.dumps(meta["deckIr"]))
+            broken["slides"][0]["nodes"][0]["blocks"] = "x"
+            status, res = _post(srv, "/api/preview", {"deckIr": broken, "slideId": "sl_01"})
+            self.assertEqual(status, 400)
+            self.assertTrue(res["errors"])
 
-                status, _, body = _request(
-                    f"{srv.base_url}/api/lesson",
-                    method="POST",
-                    body=json.dumps(valid_payload).encode("utf-8"),
-                    headers={"Content-Type": "application/json", "Origin": f"http://127.0.0.1:{srv.port}"},
-                )
-                self.assertEqual(status, 200)
-                res = json.loads(body.decode("utf-8"))
-                self.assertTrue(res["saved"])
-                self.assertRegex(res["id"], r"^les-\d{8}-[0-9a-f]{6}$")
-                self.assertEqual(res["total"], 1)
-                self.assertFalse(res["bloatWarning"])
-                self.assertEqual(self.target.read_bytes(), original_bytes)
+    def test_save_conflict_auto_merge_and_conflict_resolution(self) -> None:
+        with _ServerFixture(self.deck) as srv:
+            meta = _get_json(srv, "/api/meta")
+            base = meta["deckIr"]
+            local = json.loads(json.dumps(base))
+            S_node = lambda ir, sid, nid: next(n for s in ir["slides"] if s["slideId"] == sid for n, _ in S.iter_nodes(s["nodes"]) if n["id"] == nid)  # noqa: E731
+            S_node(local, "sl_03", "nd_box_db")["transform"]["x"] = 60
+            # 外部（AI）が別スライドの本文を IR パッチで更新する
+            patch_file = self.tmp / "p.json"
+            patch_file.write_text(json.dumps([{"op": "set", "path": ["slides", "sl_01", "nodes", "nd_lead01", "blocks", 0, "runs", 0, "text"], "value": "AI が更新した説明文"}]), encoding="utf-8")
+            self.assertEqual(deck_patch.main([str(self.deck), str(patch_file)]), 0)
+            status, res = _post(srv, "/api/save", {"baseFileHash": meta["fileHash"], "baseIr": base, "deckIr": local})
+            self.assertEqual(status, 409)
+            self.assertTrue(res["merge"]["autoMerged"])
+            merged = res["merge"]["merged"]
+            self.assertEqual(S_node(merged, "sl_03", "nd_box_db")["transform"]["x"], 60)
+            self.assertEqual(S_node(merged, "sl_01", "nd_lead01")["blocks"][0]["runs"][0]["text"], "AI が更新した説明文")
+            status, saved = _post(srv, "/api/save", {"baseFileHash": res["currentFileHash"], "baseIr": res["currentIr"], "deckIr": merged})
+            self.assertEqual(status, 200, saved)
+            ir = self._ir()
+            self.assertEqual(S_node(ir, "sl_03", "nd_box_db")["transform"]["x"], 60)
+            self.assertEqual(S_node(ir, "sl_01", "nd_lead01")["blocks"][0]["runs"][0]["text"], "AI が更新した説明文")
+            self.assertEqual(qa_check.run_qa(self.deck, driver="static")[1]["violations"], [])
+            # 同じプロパティを両方が変えたときだけ衝突になり、解決方法を選べる
+            base2 = ir
+            local2 = json.loads(json.dumps(base2))
+            S_node(local2, "sl_03", "nd_box_db")["transform"]["y"] = 370
+            patch_file.write_text(json.dumps([{"op": "set", "path": ["slides", "sl_03", "nodes", "nd_diag03", "nodes", "nd_box_db", "transform", "y"], "value": 340}]), encoding="utf-8")
+            self.assertEqual(deck_patch.main([str(self.deck), str(patch_file), "--actor", "human"]), 0)
+            status, res = _post(srv, "/api/save", {"baseFileHash": saved["fileHash"], "baseIr": base2, "deckIr": local2})
+            self.assertEqual(status, 409)
+            self.assertFalse(res["merge"]["autoMerged"])
+            key = res["merge"]["conflicts"][0]["key"]
+            self.assertTrue(key.endswith("nd_box_db/transform/y"))
+            status, res2 = _post(srv, "/api/merge", {"baseIr": base2, "localIr": local2, "resolutions": {key: "both"}})
+            self.assertTrue(res2["autoMerged"])
+            self.assertEqual(S_node(res2["merged"], "sl_03", "nd_box_db_l1")["transform"]["y"], 370)
+            self.assertEqual(_post(srv, "/api/merge", {"baseIr": base2, "localIr": local2, "resolutions": {key: "mine"}})[0], 400)
 
-                cli = subprocess.run(
-                    [sys.executable, str(REFLEXION_SCRIPT), "lessons", "--playbook", "visual-explainer", "--json"],
-                    capture_output=True,
-                    text=True,
-                    env={**os.environ, "SHITATE_DATA_DIR": str(data_dir)},
-                )
-                self.assertEqual(cli.returncode, 0, cli.stderr)
-                records = json.loads(cli.stdout)
-                self.assertEqual(len(records), 1)
-                self.assertEqual(records[0]["id"], res["id"])
-                for key, val in valid_payload.items():
-                    self.assertEqual(records[0][key], val)
+    def test_sse_reports_external_changes_but_not_own_saves(self) -> None:
+        with _ServerFixture(self.deck) as srv:
+            conn = http.client.HTTPConnection("127.0.0.1", srv.port, timeout=10)
+            conn.request("GET", "/api/events")
+            resp = conn.getresponse()
+            self.assertEqual(resp.getheader("Content-Type"), "text/event-stream; charset=utf-8")
+            events: list[str] = []
 
-                omitted_theme = {k: v for k, v in valid_payload.items() if k != "theme"}
-                status, _, body = _request(
-                    f"{srv.base_url}/api/lesson",
-                    method="POST",
-                    body=json.dumps(omitted_theme).encode("utf-8"),
-                    headers={"Content-Type": "application/json"},
-                )
-                self.assertEqual(status, 200)
-                res_default = json.loads(body.decode("utf-8"))
-                self.assertEqual(res_default["total"], 2)
-                self.assertFalse(res_default["bloatWarning"])
-                lines = [
-                    json.loads(line)
-                    for line in (data_dir / "lessons.jsonl").read_text(encoding="utf-8").splitlines()
-                    if line.strip()
-                ]
-                self.assertEqual(lines[-1]["theme"], "all")
-
-                seeded = [
-                    {
-                        "id": f"les-20261201-{i:06x}",
-                        "created_at": "2026-12-01T10:00:00+09:00",
-                        **valid_payload,
-                    }
-                    for i in range(30)
-                ]
-                (data_dir / "lessons.jsonl").write_text(
-                    "".join(json.dumps(r, ensure_ascii=False) + "\n" for r in seeded),
-                    encoding="utf-8",
-                )
-                status, _, body = _request(
-                    f"{srv.base_url}/api/lesson",
-                    method="POST",
-                    body=json.dumps(valid_payload).encode("utf-8"),
-                    headers={"Content-Type": "application/json"},
-                )
-                self.assertEqual(status, 200)
-                res_bloat = json.loads(body.decode("utf-8"))
-                self.assertTrue(res_bloat["saved"])
-                self.assertEqual(res_bloat["total"], 31)
-                self.assertTrue(res_bloat["bloatWarning"])
-                self.assertEqual(self.target.read_bytes(), original_bytes)
-
-    @unittest.skipUnless(_has_playwright(), "playwright not installed")
-    def test_playwright_e2e_register_lesson_without_modifying_html(self) -> None:
-        from playwright.sync_api import sync_playwright
-
-        data_dir = self.tmp / "lessons-e2e"
-        original_bytes = self.target.read_bytes()
-        rule_text = "強調色は白背景でコントラスト 4.5:1 以上を保ち、注意箇所のみ赤系を使う"
-
-        with patch.dict(os.environ, {"SHITATE_DATA_DIR": str(data_dir)}):
-            with _ServerFixture(self.target, qa_driver="static") as srv:
-                with sync_playwright() as p:
-                    browser = p.chromium.launch()
-                    try:
-                        context = browser.new_context(viewport={"width": 1440, "height": 900})
-                        page = context.new_page()
-                        page.goto(srv.base_url, wait_until="networkidle")
-                        page.wait_for_selector("#doc-frame")
-                        page.frame_locator("#doc-frame").locator('[data-section-id="sec-01"]').wait_for()
-
-                        accent_input = page.locator('[data-tok-text="--accent"]')
-                        accent_input.fill("#9E1B14")
-                        accent_input.dispatch_event("change")
-
-                        page.locator('[data-tab="prompt"]').click()
-                        self.assertIn("#2B485C", page.locator("#lesson-before").input_value())
-                        self.assertIn("#9E1B14", page.locator("#lesson-after").input_value())
-                        self.assertEqual(page.locator("#lesson-rule").input_value(), "")
-
-                        page.locator("#btn-save-lesson").click()
-                        page.wait_for_function(
-                            "() => document.querySelector('#lesson-status').classList.contains('is-err')"
-                        )
-                        self.assertFalse((data_dir / "lessons.jsonl").exists())
-
-                        page.locator("#lesson-rule").fill(rule_text)
-                        page.locator("#btn-save-lesson").click()
-                        page.locator("#lesson-id-badge").wait_for()
-                        badge_id = page.locator("#lesson-id-badge").text_content().strip()
-                        self.assertRegex(badge_id, r"^les-\d{8}-[0-9a-f]{6}$")
-                        context.close()
-                    finally:
-                        browser.close()
-
-        self.assertEqual(self.target.read_bytes(), original_bytes)
-        cli = subprocess.run(
-            [sys.executable, str(REFLEXION_SCRIPT), "lessons", "--playbook", "visual-explainer", "--json"],
-            capture_output=True,
-            text=True,
-            env={**os.environ, "SHITATE_DATA_DIR": str(data_dir)},
-        )
-        self.assertEqual(cli.returncode, 0, cli.stderr)
-        records = json.loads(cli.stdout)
-        self.assertGreaterEqual(len(records), 1)
-        self.assertEqual(records[0]["id"], badge_id)
-        self.assertEqual(records[0]["playbook"], "visual-explainer")
-        self.assertIn("#2B485C", records[0]["before"])
-        self.assertIn("#9E1B14", records[0]["after"])
-        self.assertEqual(records[0]["rule"], rule_text)
-
-    @unittest.skipUnless(_has_playwright(), "playwright not installed")
-    def test_playwright_e2e_edit_copy_save_and_qa_pass(self) -> None:
-        from playwright.sync_api import sync_playwright
-
-        with _ServerFixture(self.target, qa_driver="playwright") as srv:
-            with sync_playwright() as p:
-                browser = p.chromium.launch()
+            def reader():
                 try:
-                    context = browser.new_context(
-                        viewport={"width": 1440, "height": 900},
-                        permissions=["clipboard-read", "clipboard-write"],
-                    )
-                    page = context.new_page()
-                    page.goto(srv.base_url, wait_until="networkidle")
-                    page.wait_for_selector("#doc-frame")
-                    page.frame_locator("#doc-frame").locator('[data-section-id="sec-01"]').wait_for()
+                    for raw in resp:
+                        line = raw.decode().strip()
+                        if line.startswith("event:"):
+                            events.append(line.split(":", 1)[1].strip())
+                except (OSError, ValueError):
+                    pass
 
-                    frame_box = page.locator("#doc-frame").bounding_box()
-                    self.assertIsNotNone(frame_box)
-                    self.assertGreater(frame_box["width"], 900)
+            threading.Thread(target=reader, daemon=True).start()
+            time.sleep(0.6)
+            meta = _get_json(srv, "/api/meta")
+            ir = meta["deckIr"]
+            ir["meta"]["title"] = "Sidecar が保存したタイトル"
+            status, saved = _post(srv, "/api/save", {"baseFileHash": meta["fileHash"], "baseIr": meta["deckIr"], "deckIr": ir})
+            self.assertEqual(status, 200)
+            time.sleep(1.2)
+            self.assertEqual(events, ["hello"], "自分の保存は外部変更として通知しない")
+            text = self.deck.read_text(encoding="utf-8")
+            self.deck.write_text(text.replace("Sidecar が保存したタイトル", "外部エディタのタイトル"), encoding="utf-8")
+            deadline = time.time() + 5
+            while time.time() < deadline and "external-change" not in events:
+                time.sleep(0.1)
+            self.assertIn("external-change", events)
+            conn.close()
 
-                    contrast_h = page.locator("#contrast-bar").bounding_box()["height"]
-                    self.assertLessEqual(contrast_h, 36)
+    def test_orca_annotations_bridge_with_and_without_cli(self) -> None:
+        with _ServerFixture(self.deck) as srv:
+            with patch.dict(os.environ, {"ORCA_CLI_COMMAND": "definitely-missing-orca"}), patch("shutil.which", return_value=None):
+                res = _get_json(srv, "/api/orca-annotations")
+                self.assertFalse(res["available"])
+            fake = self.tmp / "fake-orca"
+            uri = self.deck.resolve().as_uri()
+            fake.write_text(
+                "#!" + sys.executable + "\nimport json, sys\na = sys.argv[1:]\n"
+                f"if a[:2] == ['tab', 'list']:\n    print(json.dumps({{'ok': True, 'result': {{'tabs': [{{'browserPageId': 'p1', 'url': {uri!r} + '#sec-03'}}, {{'browserPageId': 'p2', 'url': 'https://other.example/'}}]}}}}))\n"
+                "elif a[:2] == ['tab', 'annotations']:\n    assert a[a.index('--page') + 1] == 'p1'\n"
+                "    print(json.dumps({'ok': True, 'result': {'annotations': [{'id': 'n1', 'comment': 'Redis の箱を強調', 'element': {'selector': 'g[data-node-id=\"nd_box_redis\"]'}}, {'id': 'n2', 'note': 'この章を短く', 'element': {'outerHTML': '<section data-section-id=\"sec-05\">'}}]}}))\n"
+                "else:\n    sys.exit(2)\n", encoding="utf-8")
+            fake.chmod(fake.stat().st_mode | stat.S_IEXEC)
+            with patch.dict(os.environ, {"ORCA_CLI_COMMAND": str(fake)}):
+                res = _get_json(srv, "/api/orca-annotations")
+            self.assertTrue(res["available"])
+            self.assertEqual(res["tabs"], 1)
+            self.assertEqual([(a["n"], a["nodeId"], a["sectionId"], a["text"]) for a in res["annotations"]],
+                             [(1, "nd_box_redis", None, "Redis の箱を強調"), (2, None, "sec-05", "この章を短く")])
 
-                    page.locator('[data-preset="swiss-technical"]').click()
-                    accent_input = page.locator('[data-tok-text="--accent"]')
-                    accent_input.fill("#9E1B14")
-                    accent_input.dispatch_event("change")
+    def test_lesson_candidates_and_pptx_export_endpoints(self) -> None:
+        with _ServerFixture(self.deck, data_dir=self.data_dir) as srv:
+            meta = _get_json(srv, "/api/meta")
+            txs = [{"actor": "human", "intentTag": "layout.switch", "steps": [{"op": "set", "path": ["slides", "sl_06", "layoutId"], "value": "ly_visual_split"}],
+                    "inverseSteps": [{"op": "set", "path": ["slides", "sl_06", "layoutId"], "value": "ly_two_column"}]}]
+            status, res = _post(srv, "/api/lesson-candidates", {"transactions": txs, "deckIr": meta["deckIr"]})
+            self.assertEqual(status, 200)
+            self.assertEqual([c["pattern"] for c in res["candidates"]], ["visual-split"])
+            self.assertFalse((self.data_dir / "lessons.jsonl").exists(), "候補を作るだけでは登録しない")
+            status, headers, body = _request(f"{srv.base_url}/api/export.pptx")
+            self.assertEqual(status, 200)
+            self.assertIn("presentationml", headers["Content-Type"])
+            self.assertIn("deck.pptx", headers["Content-Disposition"])
+            with zipfile.ZipFile(__import__("io").BytesIO(body)) as z:
+                self.assertIn("ppt/slides/slide7.xml", z.namelist())
+        with _ServerFixture(self.doc) as srv:
+            self.assertEqual(_request(f"{srv.base_url}/api/export.pptx")[0], 409)
 
-                    page.locator('[data-tab="sections"]').click()
-                    page.locator('[data-section-btn="sec-01"]').click()
-                    page.locator("#btn-edit-section").click()
 
-                    sec1_p = page.frame_locator("#doc-frame").locator('[data-section-id="sec-01"] .conclusion-box p')
-                    sec1_p.evaluate(
-                        """(el) => {
-                            el.textContent = 'E2E 直接編集後のサマリ本文です。';
-                            el.dispatchEvent(new Event('input', { bubbles: true }));
-                        }"""
-                    )
-                    page.locator('[data-section-btn="sec-01"] .has-edit').wait_for()
+@unittest.skipUnless(_has_playwright(), "playwright not installed")
+class SidecarPlaywrightTest(_Tmp):
+    """実ブラウザで Sidecar を操作し、IR・ファイル・描画が期待どおり変わることを確かめる。"""
 
-                    page.locator('[data-section-btn="sec-02"]').click()
-                    page.locator("#comment-input").fill("矢印の間隔を少し広げる")
-                    page.locator("#btn-add-comment").click()
-                    page.locator('[data-section-btn="sec-02"] .has-note').wait_for()
+    def _point(self, page, node_id: str, fx: float = 0.5, fy: float = 0.5) -> tuple[float, float]:
+        return page.evaluate(
+            """([id, fx, fy]) => { const s = window.__sidecar.state; const r = s.geo[id]; const b = document.querySelector('#adorner').getBoundingClientRect();
+               return [b.left + (r.x + r.w * fx) * s.view.scale + s.view.panX, b.top + (r.y + r.h * fy) * s.view.scale + s.view.panY]; }""",
+            [node_id, fx, fy])
 
-                    page.locator('[data-tab="prompt"]').click()
-                    prompt_text = page.locator("#prompt-output").input_value()
-                    self.assertIn("sample.html", prompt_text)
-                    self.assertIn("swiss-technical", prompt_text)
-                    self.assertIn("--accent: #2B485C -> #9E1B14", prompt_text)
-                    self.assertNotIn("#FFFFFF -> #FFFFFF", prompt_text)
-                    self.assertNotIn("--surface-elevated:", prompt_text)
-                    self.assertIn("sec-01", prompt_text)
-                    self.assertIn("矢印の間隔を少し広げる", prompt_text)
+    def _node(self, page, node_id: str) -> dict:
+        return page.evaluate("""id => { let out = null; const walk = ns => ns.forEach(n => { if (n.id === id) out = n; if (n.nodes) walk(n.nodes); });
+            window.__sidecar.ir().slides.forEach(s => walk(s.nodes)); return out; }""", node_id)
 
-                    page.locator("#btn-copy-prompt").click()
-                    page.wait_for_function("() => document.querySelector('#btn-copy-prompt').textContent === 'コピー済み'")
-                    copied = page.evaluate("() => navigator.clipboard.readText()")
-                    self.assertIn("--accent: #2B485C -> #9E1B14", copied)
+    def _wait_preview(self, page) -> None:
+        page.wait_for_timeout(450)
 
-                    page.locator("#btn-save").click()
-                    page.wait_for_function(
-                        "() => document.querySelector('#save-status').textContent.includes('書き戻し完了')"
-                    )
-                    page.wait_for_function(
-                        "() => document.querySelector('#qa-badge').textContent.includes('QA: PASS (playwright)')"
-                    )
+    def test_deck_authoring_round_trip(self) -> None:
+        from playwright.sync_api import sync_playwright
 
-                    page.locator("#btn-toggle-panel").click()
-                    page.wait_for_selector("#wb-main.is-collapsed")
-                    collapsed_box = page.locator("#doc-frame").bounding_box()
-                    self.assertGreaterEqual(collapsed_box["width"], 1270)
-                    context.close()
-                finally:
-                    browser.close()
+        with _ServerFixture(self.deck, data_dir=self.data_dir) as srv, sync_playwright() as p:
+            browser = p.chromium.launch()
+            # wait_for_function は文字列を評価するため、試験のときだけ CSP を外す（CSP の内容はヘッダの試験で確かめる）
+            page = browser.new_page(viewport={"width": 1600, "height": 1000}, accept_downloads=True, bypass_csp=True)
+            errors: list[str] = []
+            page.on("pageerror", lambda e: errors.append(str(e)))
+            page.goto(srv.base_url + "/")
+            page.wait_for_function("document.body.dataset.mode === 'deck' && Object.keys(window.__sidecar.geo()).length > 0")
+            self.assertTrue(page.locator("#dirty-chip").is_hidden())
+            self.assertTrue(page.locator("#banner").is_hidden())
+            # スライドソーターから 3 枚目を選び、図解内の箱をドラッグする
+            page.click('.sorter-list li[data-slide="sl_03"] .thumb')
+            page.wait_for_function("window.__sidecar.state.slideId === 'sl_03' && window.__sidecar.geo().nd_box_redis")
+            self._wait_preview(page)
+            before_route = page.evaluate("JSON.stringify(window.__sidecar.state.cnGeo.cn_edge_redis.points)")
+            x, y = self._point(page, "nd_box_redis")
+            scale = page.evaluate("window.__sidecar.state.view.scale")
+            page.mouse.move(x, y)
+            page.mouse.down()
+            page.mouse.move(x + 60 * scale, y, steps=8)
+            page.mouse.up()
+            self._wait_preview(page)
+            box = self._node(page, "nd_box_redis")
+            self.assertAlmostEqual(box["transform"]["x"], 100, delta=1)
+            self.assertEqual(box["transform"]["y"], 192)
+            self.assertIn("transform.x", box["provenance"]["humanOverrides"])
+            self.assertNotEqual(page.evaluate("JSON.stringify(window.__sidecar.state.cnGeo.cn_edge_redis.points)"), before_route, "コネクタが箱に追従して再配線される")
+            self.assertTrue(page.locator("#dirty-chip").is_visible())
+            # スマートガイド: 3px だけずらすと、隣の箱の左端（x=40）へ吸着して戻る
+            sx, sy = self._point(page, "nd_box_db")
+            page.mouse.move(sx, sy)
+            page.mouse.down()
+            page.mouse.move(sx + 3 * scale, sy, steps=4)
+            self.assertTrue(page.locator(".ad-guide").count() >= 1, "吸着中はガイド線を描く")
+            page.mouse.up()
+            self.assertEqual(self._node(page, "nd_box_db")["transform"]["x"], 40)
+            # Undo / Redo（キーボード）
+            page.locator("#adorner").focus()
+            page.keyboard.press("ControlOrMeta+z")
+            self.assertEqual(self._node(page, "nd_box_redis")["transform"]["x"], 40)
+            self.assertEqual(self._node(page, "nd_box_redis")["provenance"]["humanOverrides"], {})
+            page.keyboard.press("ControlOrMeta+Shift+z")
+            self.assertAlmostEqual(self._node(page, "nd_box_redis")["transform"]["x"], 100, delta=1)
+            # テキスト編集ポータル（対象 DOM に contenteditable を書かない）
+            tx, ty = self._point(page, "nd_title03")
+            page.mouse.dblclick(tx, ty)
+            portal = page.locator("textarea.portal")
+            portal.fill("Edge → Redis → DB の 3 段で読取を吸収")
+            portal.press("ControlOrMeta+Enter")
+            self._wait_preview(page)
+            self.assertEqual(self._node(page, "nd_title03")["blocks"][0]["runs"][0]["text"], "Edge → Redis → DB の 3 段で読取を吸収")
+            self.assertEqual(page.evaluate("document.querySelector('#frame-a').contentDocument.querySelectorAll('[contenteditable]').length + document.querySelector('#frame-b').contentDocument.querySelectorAll('[contenteditable]').length"), 0)
+            # Fragments: 本文を選んで新しいステップにする
+            bx, by = self._point(page, "nd_bullets03")
+            page.mouse.click(bx, by)
+            page.click('[data-cmd="frag-new"]')
+            frags = page.evaluate("window.__sidecar.ir().slides.find(s => s.slideId === 'sl_03').fragments")
+            self.assertEqual(frags[-1], {"step": 4, "trigger": "click", "targets": [{"nodeId": "nd_bullets03", "effect": "appear"}]})
+            page.keyboard.press("ControlOrMeta+z")
+            # 保存 → ファイルが決定的コンパイラで書き直される
+            page.click("#save-btn")
+            page.wait_for_function("document.querySelector('#dirty-chip').hidden")
+            ir = S.extract_ir(self.deck.read_text(encoding="utf-8"))
+            box_saved = next(n for n, _ in S.iter_nodes(ir["slides"][2]["nodes"]) if n["id"] == "nd_box_redis")
+            self.assertAlmostEqual(box_saved["transform"]["x"], 100, delta=1)
+            self.assertIn("transform.x", box_saved["provenance"]["humanOverrides"])
+            page.wait_for_function("document.querySelector('#qa-badge').textContent.includes('UNVERIFIED_STATIC_ONLY')")
+            # AI 側の IR パッチは人間が動かした座標を変えられない
+            patch_file = self.tmp / "ai.json"
+            patch_file.write_text(json.dumps([{"op": "set", "path": ["slides", "sl_03", "nodes", "nd_diag03", "nodes", "nd_box_redis", "transform", "x"], "value": 40}]), encoding="utf-8")
+            self.assertEqual(deck_patch.main([str(self.deck), str(patch_file)]), 3)
+            # 未保存の変更がないときの外部更新は自動で取り込む（SSE）
+            patch_file.write_text(json.dumps([{"op": "set", "path": ["slides", "sl_01", "nodes", "nd_lead01", "blocks", 0, "runs", 0, "text"], "value": "AI が書き換えたリード文"}]), encoding="utf-8")
+            self.assertEqual(deck_patch.main([str(self.deck), str(patch_file)]), 0)
+            page.wait_for_function("window.__sidecar.ir().slides[0].nodes.find(n => n.id === 'nd_lead01').blocks[0].runs[0].text === 'AI が書き換えたリード文'", timeout=8000)
+            self.assertEqual(page.evaluate("window.__sidecar.state.slideId"), "sl_03", "再読み込みしても表示中のスライドを保つ")
+            # 未保存の編集中に外部更新 → 保存で 409 → 3-Way マージ → 再保存
+            page.locator("#adorner").focus()
+            dx, dy = self._point(page, "nd_box_db")
+            page.mouse.click(dx, dy)
+            page.keyboard.press("Shift+ArrowRight")
+            page.keyboard.press("Shift+ArrowRight")
+            self.assertEqual(self._node(page, "nd_box_db")["transform"]["x"], 60)
+            patch_file.write_text(json.dumps([{"op": "set", "path": ["slides", "sl_02", "nodes", "nd_title02", "blocks", 0, "runs", 0, "text"], "value": "AI が直した見出し"}]), encoding="utf-8")
+            self.assertEqual(deck_patch.main([str(self.deck), str(patch_file)]), 0)
+            page.wait_for_function("document.querySelector('#banner-text').textContent.includes('3-Way')", timeout=8000)
+            page.click("#save-btn")
+            page.wait_for_function("document.querySelector('#banner-text').textContent.includes('自動統合')")
+            page.click("#banner-action")
+            page.wait_for_function("document.querySelector('#dirty-chip').hidden")
+            ir = S.extract_ir(self.deck.read_text(encoding="utf-8"))
+            nodes = {n["id"]: n for s in ir["slides"] for n, _ in S.iter_nodes(s["nodes"])}
+            self.assertEqual(nodes["nd_box_db"]["transform"]["x"], 60)
+            self.assertEqual(nodes["nd_title02"]["blocks"][0]["runs"][0]["text"], "AI が直した見出し")
+            self.assertEqual(nodes["nd_lead01"]["blocks"][0]["runs"][0]["text"], "AI が書き換えたリード文")
+            # 同じプロパティの衝突 → ダイアログで外部更新を採用
+            page.keyboard.press("Shift+ArrowDown")
+            patch_file.write_text(json.dumps([{"op": "set", "path": ["slides", "sl_03", "nodes", "nd_diag03", "nodes", "nd_box_db", "transform", "y"], "value": 330}]), encoding="utf-8")
+            self.assertEqual(deck_patch.main([str(self.deck), str(patch_file), "--allow-override", "nd_box_db"]), 0)
+            page.wait_for_function("document.querySelector('#banner-text').textContent.includes('3-Way')", timeout=8000)
+            page.click("#save-btn")
+            page.wait_for_selector("#conflict-dialog[open]")
+            self.assertIn("nd_box_db/transform/y", page.inner_text("#conflict-list"))
+            page.check('input[name="cf0"][value="remote"]')
+            page.click('[data-cmd="conflict-apply"]')
+            page.wait_for_function("document.querySelector('#dirty-chip').hidden")
+            ir = S.extract_ir(self.deck.read_text(encoding="utf-8"))
+            self.assertEqual(next(n for n, _ in S.iter_nodes(ir["slides"][2]["nodes"]) if n["id"] == "nd_box_db")["transform"]["y"], 330)
+            # レイアウト切替（スロット自動対応）と 1 回の Undo での復元
+            page.click('.sorter-list li[data-slide="sl_06"] .thumb')
+            page.click('.tabs [data-tab="slide"]')
+            page.click('[data-layout="ly_visual_split"]')
+            self.assertEqual(self._node(page, "nd_prim06")["slotId"], "body")
+            page.locator("#adorner").focus()
+            page.keyboard.press("ControlOrMeta+z")
+            self.assertEqual(page.evaluate("window.__sidecar.ir().slides.find(s => s.slideId === 'sl_06').layoutId"), "ly_two_column")
+            self.assertEqual(self._node(page, "nd_prim06")["slotId"], "primary")
+            # チャート: ミニ表計算へ TSV を貼り付けると SVG が再コンパイルされる
+            page.click('.sorter-list li[data-slide="sl_04"] .thumb')
+            page.wait_for_function("window.__sidecar.state.slideId === 'sl_04' && window.__sidecar.geo().nd_chart_latency")
+            cx, cy = self._point(page, "nd_chart_latency")
+            page.mouse.click(cx, cy)
+            page.wait_for_selector('[data-cell="0,1"]')
+            page.evaluate("""() => { const el = document.querySelector('[data-cell="0,1"]'); const dt = new DataTransfer();
+                dt.setData('text/plain', '層\\tp95\\tp99\\nEdge\\t12\\t20\\nRedis\\t30\\t55\\nDB\\t150\\t210\\nCDN\\t5\\t9\\n');
+                el.dispatchEvent(new ClipboardEvent('paste', { clipboardData: dt, bubbles: true, cancelable: true })); }""")
+            self._wait_preview(page)
+            spec = self._node(page, "nd_chart_latency")["spec"]
+            self.assertEqual(spec["data"]["rows"][3], ["CDN", 5, 9])
+            self.assertEqual(spec["encoding"]["values"], ["v1", "v2"])
+            self.assertIn("CDN", page.evaluate("[...document.querySelectorAll('iframe')].map(f => f.contentDocument && f.contentDocument.body.textContent).join(' ')"))
+            page.select_option('[data-f="spec.chartType"]', "bar")
+            self.assertEqual(self._node(page, "nd_chart_latency")["spec"]["chartType"], "bar")
+            # スライドソーター: 複製・非表示・並べ替え・削除
+            page.click('.sorter-list li[data-slide="sl_02"] [data-sl="dup"]')
+            ids = page.evaluate("window.__sidecar.ir().slides.map(s => s.slideId)")
+            self.assertEqual(len(ids), 8)
+            self.assertEqual(ids[1], "sl_02")
+            copy_id = ids[2]
+            page.click(f'.sorter-list li[data-slide="{copy_id}"] [data-sl="hide"]')
+            self.assertTrue(page.evaluate(f"window.__sidecar.ir().slides.find(s => s.slideId === '{copy_id}').hidden"))
+            page.drag_and_drop(f'.sorter-list li[data-slide="{copy_id}"]', '.sorter-list li[data-slide="sl_01"]')
+            self.assertEqual(page.evaluate("window.__sidecar.ir().slides[0].slideId"), copy_id)
+            page.click(f'.sorter-list li[data-slide="{copy_id}"] [data-sl="del"]')
+            self.assertEqual(len(page.evaluate("window.__sidecar.ir().slides")), 7)
+            # 挿入・整列・グループ化
+            page.click('.sorter-list li[data-slide="sl_06"] .thumb')
+            page.click('[data-insert="shape"]')
+            new_id = page.evaluate("window.__sidecar.state.sel[0]")
+            self.assertEqual(self._node(page, new_id)["kind"], "shape")
+            page.click('[data-align="left"]')
+            self.assertEqual(self._node(page, new_id)["transform"]["x"], 0)
+            # テーマ: :root トークンを変えると WCAG のコントラスト比が更新される
+            page.click('.tabs [data-tab="theme"]')
+            page.fill('[data-token="--ink-muted"]', "#3F434A")
+            page.dispatch_event('[data-token="--ink-muted"]', "change")
+            self.assertEqual(page.evaluate("window.__sidecar.ir().meta.tokenOverrides['--ink-muted']"), "#3F434A")
+            self.assertIn("--ink-muted / --surface-subtle: 8.", page.inner_text("#panel"))
+            page.click("#save-btn")
+            page.wait_for_function("document.querySelector('#dirty-chip').hidden")
+            self.assertEqual(qa_check.run_qa(self.deck, driver="static")[1]["violations"], [])
+            # 教訓候補（登録は利用者のボタン操作だけ）
+            page.click('[data-cmd="lessons"]')
+            page.wait_for_selector('#lessons-dialog[open] .lesson')
+            self.assertIn("--ink-muted", page.inner_text("#lessons-list"))
+            self.assertFalse((self.data_dir / "lessons.jsonl").exists())
+            page.locator('#lessons-list .lesson [data-cmd="lesson-save"]').first.click()
+            page.wait_for_function("document.querySelector('#lessons-list .status').textContent.includes('les-')")
+            lessons = [json.loads(line) for line in (self.data_dir / "lessons.jsonl").read_text(encoding="utf-8").splitlines()]
+            self.assertEqual((len(lessons), lessons[0]["playbook"], lessons[0]["theme"]), (1, "html-deck", "swiss-technical"))
+            page.click('[data-cmd="lessons-close"]')
+            # .pptx 書き出し
+            with page.expect_download() as dl:
+                page.click('[data-cmd="export-pptx"]')
+            path = dl.value.path()
+            with zipfile.ZipFile(path) as z:
+                self.assertIn("ppt/presentation.xml", z.namelist())
+            self.assertEqual(errors, [], "\n".join(errors))
+            browser.close()
 
-        saved_html = self.target.read_text(encoding="utf-8")
-        self.assertNotIn("__wb_ephemeral", saved_html)
-        self.assertNotIn("contenteditable", saved_html)
-        self.assertNotIn("data-wb-", saved_html)
-        self.assertNotIn("spellcheck", saved_html)
-        self.assertIn("E2E 直接編集後のサマリ本文です。", saved_html)
-        self.assertIn('data-theme="swiss-technical"', saved_html)
-        self.assertEqual(workbench_io.parse_manifest(saved_html)["theme"], "swiss-technical")
-        self.assertEqual(workbench_io.parse_root_tokens(saved_html)["--accent"], "#9E1B14")
+    def test_document_mode_tokens_and_no_edit_attributes(self) -> None:
+        from playwright.sync_api import sync_playwright
 
-        qa_proc = subprocess.run(
-            [sys.executable, "-I", str(QA_SCRIPT), str(self.target), "--driver", "playwright", "--json"],
-            capture_output=True,
-            text=True,
-        )
-        self.assertEqual(qa_proc.returncode, 0, f"{qa_proc.stderr}\n{qa_proc.stdout}")
-        qa_data = json.loads(qa_proc.stdout)
-        self.assertEqual(qa_data["verdict"], "PASS")
-        self.assertEqual(qa_data["violations"], [])
+        with _ServerFixture(self.doc) as srv, sync_playwright() as p:
+            browser = p.chromium.launch()
+            page = browser.new_page(viewport={"width": 1400, "height": 900}, bypass_csp=True)
+            page.goto(srv.base_url + "/")
+            page.wait_for_function("document.body.dataset.mode === 'document'")
+            self.assertTrue(page.locator("#toolbar").is_hidden())
+            self.assertTrue(page.locator('[data-cmd="export-pptx"]').is_hidden())
+            page.fill('[data-token="--accent"]', "#9E1B14")
+            page.dispatch_event('[data-token="--accent"]', "change")
+            page.wait_for_function("document.querySelector('#doc-frame').srcdoc.includes('#9E1B14')")
+            page.click("#save-btn")
+            page.wait_for_function("document.querySelector('#dirty-chip').hidden")
+            saved = self.doc.read_text(encoding="utf-8")
+            self.assertIn("--accent: #9E1B14", saved)
+            self.assertNotIn("contenteditable", saved)
+            self.assertNotIn("data-wb-", saved)
+            browser.close()
 
 
 if __name__ == "__main__":
