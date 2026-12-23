@@ -534,6 +534,15 @@ def _check_nodes(nodes: Any, path: str, ir: dict, ids: set[str], item_ids: set[s
                 errors.append(f"{np}.mediaId: must reference assets")
 
 
+def validate_token_value(value: Any) -> str | None:
+    """:root へ書くトークン値として危険なら理由を返す（CSS の区切り文字・外部 URL・url() を拒否）。"""
+    if not isinstance(value, str) or not value.strip():
+        return "must be a non-empty string"
+    if any(c in value for c in ";{}<>\n\r") or EXTERNAL_URL_RE.search(value) or "//" in value or "url(" in value.lower():
+        return "contains a disallowed character or URL"
+    return None
+
+
 def validate(ir: Any) -> list[str]:
     """IR を検証し、違反の一覧を返す（空なら合格）。"""
     errors: list[str] = []
@@ -559,7 +568,7 @@ def validate(ir: Any) -> list[str]:
         for name, value in overrides.items():
             if not TOKEN_NAME_RE.match(name) or name not in SWAPPABLE_TOKENS:
                 errors.append(f"meta.tokenOverrides: {name!r} is not a swappable theme token")
-            if not isinstance(value, str) or any(c in value for c in ";{}<>") or EXTERNAL_URL_RE.search(value) or "url(" in value.lower():
+            if validate_token_value(value):
                 errors.append(f"meta.tokenOverrides.{name}: unsafe value {value!r}")
     size = meta.get("logicalSize", {"width": LOGICAL_W, "height": LOGICAL_H})
     if size != {"width": LOGICAL_W, "height": LOGICAL_H}:

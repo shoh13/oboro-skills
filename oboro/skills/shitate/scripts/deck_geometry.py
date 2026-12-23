@@ -284,6 +284,14 @@ def _resolve_children(node: dict, rect: Rect, master: dict, out: dict[str, Rect]
             out[c["id"]] = rect_of(c["transform"])
 
 
+def frame_fit(rect: Rect, view_box: dict | None) -> tuple[float, float, float]:
+    """diagram-frame の viewBox を枠へ縦横比を保って収める（SVG の xMidYMid meet と同じ）。(倍率, x 原点, y 原点)。"""
+    vb = view_box or {"w": rect.w, "h": rect.h}
+    vw, vh = float(vb.get("w") or rect.w or 1), float(vb.get("h") or rect.h or 1)
+    s = min(rect.w / vw, rect.h / vh) if vw and vh else 1.0
+    return s, rect.x + (rect.w - vw * s) / 2, rect.y + (rect.h - vh * s) / 2
+
+
 # ---------------------------------------------------------------- Bound Connectors
 
 DIRS = {"top": (0, -1), "bottom": (0, 1), "left": (-1, 0), "right": (1, 0)}

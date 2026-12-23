@@ -522,11 +522,10 @@ def diagram_svg(ctx: SlideCtx, frame: dict, rect: G.Rect) -> str:
     parts = [f'<svg class="diagram" viewBox="0 0 {num(vb["w"])} {num(vb["h"])}" role="img" aria-label="{esc(" ".join(frame.get("ledgerFallback", [])) or "diagram")}">',
              f'<rect class="frame-bg" x="0.5" y="0.5" width="{num(vb["w"] - 1)}" height="{num(vb["h"] - 1)}" style="{bg}"/>']
     children = sorted((c for c in frame.get("nodes", []) if c.get("visible", True) is not False), key=lambda c: c.get("zIndex", 1))
-    sx = rect.w / float(vb["w"] or 1)
-    sy = rect.h / float(vb["h"] or 1)
+    fs, fx, fy = G.frame_fit(rect, vb)
     for c in children:
         r = ctx.rects[c["id"]]
-        ctx.geometry[c["id"]] = G.Rect(rect.x + r.x * sx, rect.y + r.y * sy, r.w * sx, r.h * sy).as_dict()
+        ctx.geometry[c["id"]] = G.Rect(fx + r.x * fs, fy + r.y * fs, r.w * fs, r.h * fs).as_dict()
         step, step_cls = ctx.step_attrs(ctx.steps.get(c["id"]))
         cls = f' class="{" ".join(step_cls)}"' if step_cls else ""
         rot = c.get("transform", {}).get("rotationDeg")
