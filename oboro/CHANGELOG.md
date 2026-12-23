@@ -2,6 +2,29 @@
 
 oboro プラグインの版ごとの変更です。版は `.claude-plugin/plugin.json` と `.codex-plugin/plugin.json` の `version` で、0.15.0 から記録します。
 
+## 0.21.0
+
+### 追加・変更
+
+- `shitate` の `html-deck` を Deck IR v2.0 へ移行しました。AI は HTML を直接書かず、構造化 JSON（Master → Layout → Slide の 3 層継承と Scene Graph）を書き、決定的コンパイラが単一 HTML を作ります（`references/playbooks/html-deck.md`・`SKILL.md`・`references/base-identity.md`）。
+  - `scripts/deck_schema.py`：スキーマ検証（`token:--*` 以外の色・外部 URL・重複 ID・存在しない参照を拒否）、正規化 JSON と `irSha256`、`#doc-manifest`・`#deck-ir` の埋め込み、組み込みの標準マスターと 9 レイアウト。
+  - `scripts/compile_deck.py`：同じ入力からバイト単位で同じ HTML を作るコンパイラ。デスクトップは 16:9 ステージの等比拡大縮小、A4 横 PDF は幅 `281mm` への等比フィットと上下均等余白、スマホは `reflowOrder` 順の縦積み（図解枠だけ SVG `viewBox` で等比縮小、チャートはスマホ幅で別にコンパイル）を出力します。
+  - `scripts/deck_geometry.py`・`scripts/deck_chart.py`：Auto Layout（`stack-v`・`stack-h`・`grid` と `fixed`/`hug`/`fill`）、`autoFit`（`warn`・`shrink-text`・`grow-box`）、Bound Connectors の直交ルーター（曲がり回数ペナルティ付き A*）とラベルの自動配置、Declarative Chart（7 種・閾値線・重なり回避した値ラベル・モノクロ用の塗りパターン）。
+  - `scripts/deck_runtime.js`：成果物に同梱する 150 行以内の再生ランタイム（Fragments、`G` で一覧と発表の切替、`S` で発表者ビュー。`postMessage` と HTTP 配信時の `BroadcastChannel` で同期）。
+  - `scripts/deck_patch.py`：Sidecar の Step と同じ形の IR パッチを適用し再コンパイルします。`provenance.humanOverrides` と `pinnedProps` に登録されたプロパティを AI が変えようとすると `OverrideProtectedError`（終了コード 3）で拒否し、`--allow-override` で利用者の承認時だけ上書きします。
+  - `scripts/deck_merge.py`：`slideId`・`nodeId`・プロパティパス単位の 3-Way セマンティックマージ。衝突は「Sidecar を採用」「外部更新を採用」「両方残す（複製）」で解決します。
+- `shitate/scripts/qa_check.py` と `probe_layout.js` を v2.0 に対応させました。`#deck-ir` のスキーマ違反、`irSha256` の不一致、編集用属性（`data-wb-*`・`contenteditable`・`#__wb_*`）の残留、テキストノード単位の Overset、印刷時に隠れた Fragments、コネクタラベルと図形の重なり、描画スライド数と `hidden: false` のスライド数の不一致を検出します。A4 PDF のページ数は `hidden: false` のスライド数と比べます。
+- `shitate` の Sidecar（`scripts/workbench.py`・`scripts/workbench_web/`）を作り直しました。`tsuzuri` の閲覧アプリと同じく、標準ライブラリの `ThreadingHTTPServer` がビルド不要の素の JS を配り、`Content-Security-Policy`（`script-src 'self'`）・`Host` 検査・同一オリジンの JSON だけを受け付ける POST で守ります。
+  - Orca 内蔵ブラウザと重なる機能（`1280px` / `390px` 表示幅切替、自由コメント入力、修正プロンプトのコピー、対象 DOM への `contenteditable` と一時 CSS の注入）を削除しました。`workbench_ui.html` と、`workbench_io.py` の節本文の書き戻し経路も削除しました。
+  - v2.0 の `html-deck` はフルオーサリングモードで開きます。非破壊の Adorner Layer、スライドソーター（並べ替え・追加・複製・削除・非表示）、レイアウト切替（スロット自動対応）、選択・移動・リサイズ・回転・整列・均等配置・重なり順・グループ化・ロック、スマートガイドと間隔バッジ、テキスト編集ポータル、Bound Connectors の作成と編集、チャートのミニ表計算（TSV・CSV 貼り付け）、Fragments タイムラインとステップ再生、発表者ノート、マスターの文字サイズ編集、診断表示（セーフマージン・リフロー順・Overset）を備えます。
+  - 編集は可逆な Step の Transaction として記録され、Undo / Redo（300ms 以内の連続入力は 1 つに結合）できます。人間が変えた座標や配色は `humanOverrides` に自動で記録されます。
+  - 保存は SHA-256 の楽観ロックで守り、外部更新は SSE（`GET /api/events`）で通知します。未保存の変更がなければ自動で読み込み直し、あれば保存時に `409 Conflict` と 3-Way マージ結果を返します。
+  - `GET /api/orca-annotations` が `orca tab annotations` の未送信注釈を取り込み、番号付きピンとして表示します。Orca CLI がない環境ではバッジを出さず、ほかの機能に影響させません。
+  - 文書系 3 プレイブックと v1.0 の `html-deck` は軽量モード（`:root` トークン・テーマ切替・Orca 注釈ピン・QA・教訓登録）で開きます。
+- `shitate/scripts/deck_lessons.py`（Semantic Lesson Extractor）を追加しました。保存済みの Transaction 列から、チャートの水平化・箇条書きの削減・`ly_visual_split` への切替・色トークンの調整を教訓候補として集計し、利用者が登録を押したものだけを `lessons.jsonl` に記録します。似た既存教訓は置き換えを提案します（`POST /api/lesson` の `replaceId`）。
+- `shitate/scripts/import_deck_v1.py`（v1.0 の `html-deck` から v2.0 への取り込み）と `shitate/scripts/export_pptx.py`（標準ライブラリだけで PresentationML を書く `.pptx` 片方向エクスポート。図解はグループ図形、チャートは図形群、表は PowerPoint の表、ノートはノートページ）を追加しました。
+- v2.0 のサンプル（`scripts/fixtures/deck-ir-sample.json`・`scripts/fixtures/html-deck-v2-sample.html`）と、単体試験・Node による画面の計算部分の試験・Playwright による Sidecar の実操作試験（`scripts/test_deck_ir.py`・`scripts/test_workbench_server.py`・`scripts/workbench_web/web_checks.cjs`）を追加しました。
+
 ## 0.20.0
 
 ### 追加・変更
