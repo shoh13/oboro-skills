@@ -29,6 +29,41 @@ import time
 from pathlib import Path
 
 PROBE_JS_PATH = Path(__file__).with_name("probe_layout.js")
+if str(Path(__file__).resolve().parent) not in sys.path:
+    sys.path.insert(0, str(Path(__file__).resolve().parent))
+
+import deck_schema  # noqa: E402
+
+# Sidecar の旧版が書いた編集用属性・一時要素。タグの属性として残っていれば検出する（JS 文字列内の語は対象外）
+EDITING_RESIDUE_RE = re.compile(
+    r"""<[a-zA-Z][^<>]*?\s(contenteditable|data-wb-[a-zA-Z0-9-]+)(?=[\s=>/])|<[a-zA-Z][^<>]*?\sid\s*=\s*["'](__wb_[a-zA-Z0-9_-]*)["']""",
+    re.S,
+)
+
+
+def run_deck_v2_checks(text: str) -> dict | None:
+    """html-deck v2.0 の #deck-ir 契約（スキーマ・irSha256・セクション一致）を検査する。v2 以外は None。"""
+    manifest = deck_schema.extract_manifest(text)
+    if not manifest or manifest.get("schemaVersion") != deck_schema.IR_VERSION:
+        return None
+    res: dict = {"schemaErrors": [], "irSha256Match": False, "manifestSectionsMatch": False, "visibleSlideCount": None}
+    try:
+        ir = deck_schema.extract_ir(text)
+    except (ValueError, json.JSONDecodeError) as exc:
+        res["schemaErrors"] = [f"#deck-ir を JSON として読めません: {exc}"]
+        return res
+    if ir is None:
+        res["schemaErrors"] = ["#deck-ir がありません（schemaVersion 2.0 では必須）"]
+        return res
+    res["schemaErrors"] = deck_schema.validate(ir)
+    res["irSha256"] = deck_schema.ir_sha256(ir)
+    res["irSha256Match"] = manifest.get("irSha256") == res["irSha256"]
+    if isinstance(ir.get("slides"), list):
+        res["visibleSlideCount"] = len(deck_schema.visible_slides(ir))
+        want = [(s.get("sectionId"), s.get("slideId")) for s in ir["slides"] if isinstance(s, dict)]
+        got = [(s.get("id"), s.get("slideId")) for s in manifest.get("sections", []) if isinstance(s, dict)]
+        res["manifestSectionsMatch"] = want == got
+    return res
 
 REQUIRED_TOKENS = [
     "--surface-page",
@@ -338,7 +373,11 @@ def run_static_checks(html_path: Path) -> dict:
             for hx in HEX_RE.findall(style_m.group(1)):
                 hardcoded_svg_hex.add(hx)
 
+    residue = sorted({m.group(1) or m.group(2) for m in EDITING_RESIDUE_RE.finditer(text)})
+
     return {
+        "deckV2": run_deck_v2_checks(text),
+        "editingResidue": residue,
         "externalUrls": sorted(set(external_urls)),
         "hasArticleContract": has_article_contract,
         "docType": doc_type,
@@ -471,6 +510,9 @@ def run_playwright_driver(
                 res["viewportLabel"] = label
                 if res.get("docType") == "html-deck" and res.get("slideCount"):
                     slide_count_seen = int(res["slideCount"])
+                deck_v2 = (static_res or {}).get("deckV2") or {}
+                if deck_v2.get("visibleSlideCount"):
+                    slide_count_seen = int(deck_v2["visibleSlideCount"])  # PDF は hidden: false の枚数と一致させる
                 if screenshot_dir is not None:
                     screenshot_dir.mkdir(parents=True, exist_ok=True)
                     shot_out = screenshot_dir / f"{html_path.stem}-{label}.png"
@@ -502,6 +544,16 @@ def evaluate_violations(
 ) -> list[str]:
     violations: list[str] = []
 
+    deck = static_res.get("deckV2")
+    if deck is not None:
+        if deck["schemaErrors"]:
+            violations.append(f"#deck-ir スキーマ違反: {deck['schemaErrors'][:5]}")
+        elif not deck["irSha256Match"]:
+            violations.append("#doc-manifest の irSha256 が #deck-ir の正規化 JSON と一致しません（IR の手編集または書き出し不整合）")
+        if not deck["schemaErrors"] and not deck["manifestSectionsMatch"]:
+            violations.append("#doc-manifest の sections が #deck-ir の slides と一致しません")
+    if static_res.get("editingResidue"):
+        violations.append(f"編集用の属性・一時要素が成果物に残っています: {static_res['editingResidue']}")
     if static_res["externalUrls"]:
         violations.append(f"外部リソース依存を検出: {static_res['externalUrls']}")
     if not static_res["hasArticleContract"]:
@@ -568,6 +620,15 @@ def evaluate_violations(
             violations.append(f"[{tag}] 印刷時に非表示になっているスライド: {run.get('hiddenSlidesInPrint')}")
         if run.get("printVisibleControls"):
             violations.append(f"[{tag}] 印刷時に非表示にすべき画面UIが残っています: {run.get('printVisibleControls')}")
+        if run.get("nodeOversetCount", 0) > 0:
+            violations.append(f"[{tag}] テキストノードの枠溢れ（Overset）: {run.get('nodeOversetCount')}件 ({run.get('nodeOverset', [])[:3]})")
+        if run.get("printHiddenSteps"):
+            violations.append(f"[{tag}] 印刷時に表示されない Fragments ステップ: {run.get('printHiddenSteps')}")
+        if run.get("connectorLabelIssues"):
+            violations.append(f"[{tag}] コネクタラベルが図形に重なっています: {run.get('connectorLabelIssues')[:3]}")
+        if deck is not None and deck.get("visibleSlideCount") is not None and run.get("docType") == "html-deck" \
+                and run.get("slideCount") != deck["visibleSlideCount"]:
+            violations.append(f"[{tag}] 描画スライド数 {run.get('slideCount')} が hidden: false のスライド数 {deck['visibleSlideCount']} と一致しません")
         contrast = run.get("bodyContrast")
         if contrast is not None and contrast < 4.5:
             violations.append(f"[{tag}] 本文コントラスト比が WCAG AA 4.5:1 未満: {contrast}:1")

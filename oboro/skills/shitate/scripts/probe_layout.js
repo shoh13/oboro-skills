@@ -302,6 +302,51 @@
     });
   }
 
+  // 8b. html-deck v2.0: node-level Overset, print-time Fragments visibility, connector labels over nodes.
+  // Desktop/print font sizes are read from getComputedStyle, which reports the logical (pre-scale) size of .slide-stage.
+  const nodeOverset = [];
+  document.querySelectorAll('div[data-node-id][data-node-kind="text"]').forEach(el => {
+    const style = getComputedStyle(el);
+    if (style.display === 'none' || style.position === 'static') return;
+    const dy = el.scrollHeight - el.clientHeight;
+    const dx = el.scrollWidth - el.clientWidth;
+    if (dy > 2 || dx > 2) {
+      const slide = el.closest('[data-slide-id]');
+      nodeOverset.push({
+        node: el.getAttribute('data-node-id'),
+        slide: slide ? slide.getAttribute('data-slide-id') : null,
+        overflowY: dy,
+        overflowX: dx,
+      });
+    }
+  });
+  const printHiddenSteps = [];
+  if (mediaType === 'print') {
+    document.querySelectorAll('[data-step]').forEach(el => {
+      const style = getComputedStyle(el);
+      if (style.visibility === 'hidden' || parseFloat(style.opacity) < 1) {
+        printHiddenSteps.push(el.getAttribute('data-node-id') || el.getAttribute('data-item-id') || describeEl(el));
+      }
+    });
+  }
+  const connectorLabelIssues = [];
+  document.querySelectorAll('g.cn-label').forEach(label => {
+    const svg = label.ownerSVGElement;
+    const lr = label.querySelector('text') ? label.querySelector('text').getBoundingClientRect() : null;
+    if (!svg || !lr || lr.width === 0) return;
+    svg.querySelectorAll('g[data-node-id] > rect, g[data-node-id] > ellipse, g[data-node-id] > polygon').forEach(shape => {
+      const r = shape.getBoundingClientRect();
+      const ox = Math.min(lr.right, r.right) - Math.max(lr.left, r.left);
+      const oy = Math.min(lr.bottom, r.bottom) - Math.max(lr.top, r.top);
+      if (ox > 1 && oy > 1) {
+        connectorLabelIssues.push({
+          label: (label.textContent || '').trim().slice(0, 28),
+          node: shape.parentElement.getAttribute('data-node-id'),
+        });
+      }
+    });
+  });
+
   // 9. WCAG 2.2 body contrast ratio (ignore fully transparent backgrounds)
   function parseRgb(str) {
     const m = (str || '').match(/rgba?\(\s*(\d+)\s*,\s*(\d+)\s*,\s*(\d+)(?:\s*[,/]\s*([0-9.]+))?\s*\)/);
@@ -355,5 +400,9 @@
     hiddenSlidesInPrint,
     printVisibleControls,
     bodyContrast,
+    nodeOversetCount: nodeOverset.length,
+    nodeOverset: nodeOverset.slice(0, 12),
+    printHiddenSteps: printHiddenSteps.slice(0, 12),
+    connectorLabelIssues: connectorLabelIssues.slice(0, 12),
   };
 })();
