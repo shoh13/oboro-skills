@@ -58,6 +58,7 @@
   function tx(spec) {
     if (spec.intentTag !== 'notes.edit') flushNotes();
     if (!spec.steps || !spec.steps.length) return null;
+    if (spec.intentTag === 'node.geometry') spec = { ...spec, steps: detachForMove(spec.steps) };
     try {
       const t = SM.commit(st.doc, { selectionBefore: st.sel.slice(), selectionAfter: spec.selectionAfter || st.sel.slice(), ...spec });
       if (spec.selectionAfter) st.sel = spec.selectionAfter.slice();
@@ -315,6 +316,21 @@
     }
     return steps;
   }
+  /** Auto Layout のスロットでは transform.x / y が効かないため、位置を変える Step があればそのノードをスロットから外して自由配置にする。
+   * ドラッグ・矢印キー・数値入力・整列・リサイズは、すべて tx() からここを通る。 */
+  function detachForMove(steps) {
+    const out = [];
+    const seen = new Set();
+    for (const s of steps) {
+      const n = s.path.length;
+      if (s.op !== 'set' || s.path[n - 2] !== 'transform' || !['x', 'y'].includes(s.path[n - 1])) continue;
+      const id = s.path[n - 3];
+      const i = nodeInfo(id);
+      const ph = i && !i.parent && i.node.slotId && layoutOf(slide()).placeholders.find(p => p.slotId === i.node.slotId);
+      if (ph && ph.autoLayout && !seen.has(id)) { seen.add(id); out.push({ op: 'unset', path: i.path.concat(['slotId']) }); }
+    }
+    return out.concat(steps);
+  }
   /** Auto Layout の並び（スロットの autoLayout・stack グループ）に属するなら、その兄弟一覧と軸。 */
   function stackOf(id) {
     const info = nodeInfo(id);
@@ -448,14 +464,7 @@
         const target = container.indexOf(others[index]) >= 0 ? container.indexOf(others[index]) - (container.indexOf(others[index]) > container.findIndex(n => n.id === ids[0]) ? 1 : 0) : container.length - 1;
         tx({ intentTag: 'node.geometry', summary: '並び順を変更', steps: [{ op: 'move', path: stack.path.concat([ids[0]]), index: Math.max(0, target) }] });
       } else {
-        // Auto Layout のスロットに残したままだと座標が効かないため、枠から外して自由配置にする
-        const detach = ids.filter(id => {
-          const i = nodeInfo(id);
-          const ph = !i.parent && i.node.slotId && layoutOf(slide()).placeholders.find(p => p.slotId === i.node.slotId);
-          return ph && ph.autoLayout;
-        });
-        const steps = detach.map(id => ({ op: 'unset', path: nodeInfo(id).path.concat(['slotId']) })).concat(dragSteps(d));
-        tx({ intentTag: 'node.geometry', summary: detach.length ? `${ids.length} 個を移動（Auto Layout の枠から外す）` : `${ids.length} 個を移動`, steps });
+        tx({ intentTag: 'node.geometry', summary: `${ids.length} 個を移動`, steps: dragSteps(d) });
       }
     } else if (d.mode === 'resize' || d.mode === 'rotate') {
       tx({ intentTag: 'node.geometry', summary: d.mode === 'resize' ? 'サイズを変更' : '回転', steps: dragSteps(d) });
@@ -665,7 +674,7 @@
     const sent = SM.clone(ir());
     const sentTx = st.doc.undo.slice();
     const r = await api('/api/save', { baseFileHash: st.baseHash, baseIr: st.baseIr, deckIr: sent });
-    if (r.status === 409) { handleConflict(r.data); return false; }
+    if (r.status === 409) { await handleConflict(r.data, sent); return false; }
     if (!r.ok) { banner(`保存できません: ${(r.data.errors || [r.data.error]).slice(0, 3).join(' / ')}`, null, 'error'); return false; }
     st.baseIr = sent;
     st.baseHash = r.data.fileHash;
@@ -677,12 +686,24 @@
     runQa();
     return true;
   }
-  function handleConflict(data) {
-    const merge = data.merge;
+  /** 統合の応答を待つ間に編集があれば、現在の IR で統合し直す（送った時点の IR から作った統合結果で上書きすると、その編集が消えるため）。 */
+  async function remergeIfEdited(res, sentLocal, resolutions) {
+    for (let i = 0; i < 3 && JSON.stringify(sentLocal) !== JSON.stringify(ir()); i++) {
+      sentLocal = SM.clone(ir());
+      const r = await api('/api/merge', { baseIr: st.baseIr, localIr: sentLocal, resolutions });
+      if (!r.ok) return null;
+      res = r.data;
+    }
+    return JSON.stringify(sentLocal) === JSON.stringify(ir()) ? res : null;
+  }
+  async function handleConflict(data, sent) {
     st.pendingRemote = data;
-    if (!merge) { banner('ファイルが外部で更新されました。再読み込みしてください', { label: '再読み込み', run: () => load(true) }); return; }
+    if (!data.merge) { banner('ファイルが外部で更新されました。再読み込みしてください', { label: '再読み込み', run: () => load(true) }); return; }
+    const res = await remergeIfEdited({ ...data.merge, currentIr: data.currentIr, currentFileHash: data.currentFileHash }, sent, {});
+    if (!res) { banner('統合中に編集が続いたため統合を止めました。もう一度保存してください', { label: '再保存', run: save }, 'error'); return; }
+    const merge = res;
     if (merge.autoMerged) {
-      st.baseIr = data.currentIr; st.baseHash = data.currentFileHash;
+      st.baseIr = res.currentIr; st.baseHash = res.currentFileHash;
       applyRemote(merge.merged, '外部更新と自動統合');
       banner('外部更新（AI など）と編集箇所が重ならないため自動統合しました。内容を確認して再保存してください。', { label: '再保存', run: save });
       return;
@@ -702,11 +723,14 @@
   async function applyConflicts() {
     const resolutions = Object.fromEntries(st.conflicts.map((c, i) => [c.key, (document.querySelector(`input[name="cf${i}"]:checked`) || {}).value || 'local']));
     $('#conflict-dialog').close();
-    const r = await api('/api/merge', { baseIr: st.baseIr, localIr: ir(), resolutions });
+    const sentLocal = SM.clone(ir());
+    const r = await api('/api/merge', { baseIr: st.baseIr, localIr: sentLocal, resolutions });
     if (!r.ok) { banner(`統合できません: ${r.data.error}`, null, 'error'); return; }
-    if (!r.data.autoMerged) { if (r.data.conflicts.length) showConflicts(r.data.conflicts); else banner(`統合結果がスキーマに違反します: ${r.data.errors.slice(0, 2).join(' / ')}`, null, 'error'); return; }
-    st.baseIr = r.data.currentIr; st.baseHash = r.data.currentFileHash;
-    applyRemote(r.data.merged, '衝突を解決して統合');
+    const res = await remergeIfEdited(r.data, sentLocal, resolutions);
+    if (!res) { banner('統合中に編集が続いたため統合を止めました。もう一度保存してください', { label: '再保存', run: save }, 'error'); return; }
+    if (!res.autoMerged) { if (res.conflicts.length) showConflicts(res.conflicts); else banner(`統合結果がスキーマに違反します: ${res.errors.slice(0, 2).join(' / ')}`, null, 'error'); return; }
+    st.baseIr = res.currentIr; st.baseHash = res.currentFileHash;
+    applyRemote(res.merged, '衝突を解決して統合');
     await save();
   }
   function connectEvents() {
@@ -772,6 +796,7 @@
     }));
   }
   async function exportPptx() {
+    flushNotes();
     if (st.dirtyCache && !(await save())) return;
     const a = document.createElement('a');
     a.href = '/api/export.pptx';
@@ -1247,12 +1272,16 @@
 
   async function saveDocument() {
     if (!st.dirtyCache) { toast('保存する変更はありません'); return true; }
-    const r = await api('/api/save', { baseFileHash: st.baseHash, tokens: changedDocTokens(), theme: st.docTheme !== st.meta.theme ? st.docTheme : null });
+    // 通信中に変えたトークンを「保存済み」にしないよう、送った内容を基準にする
+    const sentTokens = { ...st.docTokens };
+    const sentTheme = st.docTheme;
+    const changed = Object.fromEntries(Object.entries(sentTokens).filter(([k, v]) => st.docBase[k] !== v));
+    const r = await api('/api/save', { baseFileHash: st.baseHash, tokens: changed, theme: sentTheme !== st.meta.theme ? sentTheme : null });
     if (r.status === 409) { banner('ファイルが外部で更新されました。再読み込みしてから調整し直してください。', { label: '再読み込み', run: () => load(true) }); return false; }
     if (!r.ok) { banner(`保存できません: ${r.data.error}`, null, 'error'); return false; }
     st.baseHash = r.data.fileHash;
-    st.docBase = { ...st.docTokens };
-    st.meta.theme = st.docTheme;
+    st.docBase = sentTokens;
+    st.meta.theme = sentTheme;
     updateDirty();
     toast('保存しました。QA を実行します');
     runQa();

@@ -351,8 +351,11 @@ def _scan_strings(obj: Any, path: tuple, errors: list[str]) -> None:
             where = "/".join(map(str, path + (k,)))
             if isinstance(k, str) and k in COLOR_FIELDS:
                 _check_color(v, where, errors)
-            # クラス名・属性値・CSS に入る値は、許可した語か数値だけを通す
-            if k in ("role", "styleRole") and not (isinstance(v, str) and ID_RE.match(v)):
+            # クラス名・属性値・CSS に入る値は、許可した語か数値だけを通す。
+            # provenance の下は人の変更の記録（{value, updatedAt, txId}）で、出力に使わないため対象外にする
+            if "provenance" in path:
+                pass
+            elif k in ("role", "styleRole") and not (isinstance(v, str) and ID_RE.match(v)):
                 errors.append(f"{where}: must be an identifier")
             elif k == "align" and v not in ALIGN_VALUES:
                 errors.append(f"{where}: must be one of {ALIGN_VALUES}")

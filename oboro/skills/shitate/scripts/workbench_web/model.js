@@ -326,13 +326,27 @@ const SM = (() => {
       const ph = pick(p => CONTENT_ROLES.includes(p.role) && (p.allowedKinds || []).includes(n.kind));
       if (ph) { used.add(ph.slotId); assign[n.id] = ph; }
     }
+    // 1 つの受け皿に複数入るときは、並べる方向の寸法を枠の等分（gap を除く）にして、枠からはみ出さないようにする
+    const members = {};
+    for (const n of nodes) if (assign[n.id]) (members[assign[n.id].slotId] = members[assign[n.id].slotId] || []).push(n.id);
+    const cell = (ph, id) => {
+      const ids = members[ph.slotId];
+      const k = ids.indexOf(id), count = ids.length;
+      if (count < 2) return { ...ph.frame };
+      const gap = Number((ph.autoLayout && ph.autoLayout.gap) ?? 16);
+      const horizontal = ph.autoLayout && ph.autoLayout.direction === 'horizontal';
+      const size = ((horizontal ? ph.frame.w : ph.frame.h) - gap * (count - 1)) / count;
+      const at = (horizontal ? ph.frame.x : ph.frame.y) + k * (size + gap);
+      const r2 = v => Math.round(v * 2) / 2;
+      return horizontal ? { ...ph.frame, x: r2(at), w: r2(size) } : { ...ph.frame, y: r2(at), h: r2(size) };
+    };
     for (const n of nodes) {
       const base = ['slides', slideId, 'nodes', n.id];
       const ph = assign[n.id];
       if (ph) {
         steps.push({ op: 'set', path: base.concat(['slotId']), value: ph.slotId });
         if (n.role !== undefined || ph.role) steps.push({ op: 'set', path: base.concat(['role']), value: ph.role === 'visual' ? (n.role || 'body') : ph.role });
-        steps.push({ op: 'set', path: base.concat(['transform']), value: { ...ph.frame, rotationDeg: (n.transform && n.transform.rotationDeg) || 0 } });
+        steps.push({ op: 'set', path: base.concat(['transform']), value: { ...cell(ph, n.id), rotationDeg: (n.transform && n.transform.rotationDeg) || 0 } });
       } else {
         // 受け皿がないノードは消さず、切替前に見えていた位置のまま独立ノードとして残す
         steps.push({ op: 'set', path: base.concat(['slotId']), value: null });

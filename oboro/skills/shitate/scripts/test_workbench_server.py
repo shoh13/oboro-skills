@@ -135,6 +135,17 @@ class WebAssetsTest(unittest.TestCase):
             self.assertEqual(work, out["cases"][case["name"]], f"{case['name']}: JS と Python の Step 適用結果が一致する")
         for name, result in out["irs"].items():
             self.assertEqual(S.validate(result), [], name)
+        # レイアウト切替後、受け皿に入ったノードの解決後の矩形はスライド（1280x720）からはみ出さない
+        import deck_geometry as G
+
+        layouts = {ly["layoutId"]: ly for ly in ir["layouts"]}
+        for name, slide in out["switches"].items():
+            rects = G.resolve_slide(slide, layouts[slide["layoutId"]], ir["masters"][0])
+            for n in slide["nodes"]:
+                if n.get("slotId"):
+                    r = rects[n["id"]]
+                    with self.subTest(switch=name, node=n["id"]):
+                        self.assertTrue(r.x >= -1 and r.y >= -1 and r.x + r.w <= 1281 and r.y + r.h <= 721, (r.x, r.y, r.w, r.h))
 
 
 class ServerSecurityTest(_Tmp):
@@ -469,6 +480,71 @@ class SidecarPlaywrightTest(_Tmp):
             self.assertEqual(errors, [])
             browser.close()
 
+    def test_align_nudge_remerge_during_save_and_notes_in_pptx(self) -> None:
+        """2 往復目の指摘 A・D・F・G: 揃えの変更を保存できる、矢印キーで Auto Layout から外れて動く、
+        409 の自動統合を待つ間の編集が残る、入力直後のノードが .pptx に入る。"""
+        from playwright.sync_api import sync_playwright
+
+        import compile_deck
+
+        file_ir = lambda: S.extract_ir(self.deck.read_text(encoding="utf-8"))  # noqa: E731
+        file_node = lambda sid, nid: next(n for n, _ in S.iter_nodes(next(s for s in file_ir()["slides"] if s["slideId"] == sid)["nodes"]) if n["id"] == nid)  # noqa: E731
+        with _ServerFixture(self.deck, data_dir=self.data_dir) as srv, sync_playwright() as p:
+            browser = p.chromium.launch()
+            page = browser.new_page(viewport={"width": 1600, "height": 1000}, accept_downloads=True, bypass_csp=True)
+            errors: list[str] = []
+            page.on("pageerror", lambda e: errors.append(str(e)))
+            page.goto(srv.base_url + "/")
+            page.wait_for_function("document.body.dataset.mode === 'deck' && window.__sidecar.geo().nd_lead01")
+            self._wait_preview(page)
+            # A: 文字揃えを変えると humanOverrides.align が記録され、それでも保存できる
+            page.mouse.click(*self._point(page, "nd_lead01"))
+            page.select_option('select[data-f="align"]', "center")
+            self._wait_preview(page)
+            page.click("#save-btn")
+            page.wait_for_function("document.querySelector('#dirty-chip').hidden", timeout=5000)
+            saved = file_node("sl_01", "nd_lead01")
+            self.assertEqual(saved["align"], "center")
+            self.assertIn("align", saved["provenance"]["humanOverrides"])
+            # D: Auto Layout に 1 つだけのノードを矢印キーで動かすと、枠から外れて実際に動く
+            page.click('.sorter-list li[data-slide="sl_03"] .thumb')
+            page.wait_for_function("window.__sidecar.state.slideId === 'sl_03' && window.__sidecar.geo().nd_bullets03")
+            self._wait_preview(page)
+            before = page.evaluate("window.__sidecar.geo().nd_bullets03")
+            page.mouse.click(*self._point(page, "nd_bullets03"))
+            page.locator("#adorner").focus()
+            page.keyboard.press("Shift+ArrowRight")
+            self._wait_preview(page)
+            self.assertNotIn("slotId", self._node(page, "nd_bullets03"))
+            self.assertAlmostEqual(page.evaluate("window.__sidecar.geo().nd_bullets03.x"), before["x"] + 10, delta=1)
+            # F: 重ならない外部更新がある状態で保存し、応答を待つ間に動かした分は自動統合のあとも残る
+            remote = file_ir()
+            remote["meta"]["title"] = "AI が変えた資料名"
+            compile_deck.compile_to_file(remote, self.deck, data_dir=self.data_dir)
+            page.wait_for_function("window.__sidecar.state.external === true", timeout=5000)
+            page.evaluate("""() => { const of = window.__realFetch = window.fetch; window.fetch = async (u, o) => {
+                if (String(u).includes('/api/save')) await new Promise(r => setTimeout(r, 1200)); return of(u, o); }; }""")
+            page.click("#save-btn")
+            page.locator("#adorner").focus()
+            for _ in range(5):
+                page.keyboard.press("ArrowDown")
+            y_after_keys = self._node(page, "nd_bullets03")["transform"]["y"]
+            page.wait_for_function("window.__sidecar.ir().meta.title === 'AI が変えた資料名'", timeout=6000)
+            self.assertEqual(self._node(page, "nd_bullets03")["transform"]["y"], y_after_keys, "応答待ちの間の編集が統合後も残る")
+            self.assertAlmostEqual(y_after_keys, before["y"] + 5, delta=1)
+            # G: ノートを入力した直後に書き出しても、入力が .pptx に入る
+            page.evaluate("() => { window.fetch = window.__realFetch; }")
+            page.click("#save-btn")
+            page.wait_for_function("document.querySelector('#dirty-chip').hidden", timeout=5000)
+            page.fill("#notes", "書き出し直前のノート")
+            with page.expect_download() as dl:
+                page.click('[data-cmd="export-pptx"]')
+            with zipfile.ZipFile(dl.value.path()) as z:
+                notes = "".join(z.read(n).decode("utf-8") for n in z.namelist() if n.startswith("ppt/notesSlides/"))
+            self.assertIn("書き出し直前のノート", notes)
+            self.assertEqual(errors, [])
+            browser.close()
+
     def test_deck_authoring_round_trip(self) -> None:
         from playwright.sync_api import sync_playwright
 
@@ -728,6 +804,20 @@ class SidecarPlaywrightTest(_Tmp):
             self.assertIn("--accent: #9E1B14", saved)
             self.assertNotIn("contenteditable", saved)
             self.assertNotIn("data-wb-", saved)
+            # C: 保存の通信中に変えたトークンは、未保存として残る
+            page.evaluate("""() => { const of = window.fetch; window.fetch = async (u, o) => {
+                if (String(u).includes('/api/save')) await new Promise(r => setTimeout(r, 1000)); return of(u, o); }; }""")
+            page.fill('[data-token="--accent"]', "#1B4F9E")
+            page.dispatch_event('[data-token="--accent"]', "change")
+            page.click("#save-btn")
+            page.fill('[data-token="--accent"]', "#445566")
+            page.dispatch_event('[data-token="--accent"]', "change")
+            page.wait_for_timeout(1500)
+            self.assertIn("--accent: #1B4F9E", self.doc.read_text(encoding="utf-8"))
+            self.assertTrue(page.locator("#dirty-chip").is_visible(), "通信中に変えたトークンは未保存のまま")
+            page.click("#save-btn")
+            page.wait_for_function("document.querySelector('#dirty-chip').hidden", timeout=5000)
+            self.assertIn("--accent: #445566", self.doc.read_text(encoding="utf-8"))
             browser.close()
 
 

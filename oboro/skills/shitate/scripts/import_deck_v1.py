@@ -181,6 +181,13 @@ class Importer:
             reported.append(el)
             label = el.text()[:40] or el.attrs.get("aria-label", "") or el.attrs.get("alt", "")
             self.warnings.append(f"{sid}: <{el.tag}> を取り込めませんでした（{label}）")
+        # 上の要素に入っていない文字（div 直下の結論ボックスなど）も、タグの種類を問わず警告に出す
+        for el in [sec] + sec.find_all(lambda e: True):
+            loose = " ".join(" ".join(c.split()) for c in el.children if isinstance(c, str) and c.strip())
+            if not loose or covered(el) or any(r is el or _is_ancestor(r, el) for r in reported):
+                continue
+            reported.append(el)
+            self.warnings.append(f"{sid}: <{el.tag}> の文字を取り込めませんでした（{loose[:40]}）")
 
     def nid(self, base: str) -> str:
         base = re.sub(r"[^A-Za-z0-9_-]", "_", base)[:40]
@@ -196,6 +203,8 @@ class Importer:
     def blocks_of(self, els: list[El]) -> list[dict]:
         blocks = []
         for el in els:
+            if self.covered(el):  # blockquote の中の p など、取り込み済みの要素の子孫は二重に写さない
+                continue
             if el.tag in ("ul", "ol"):
                 items = [{"itemId": self.nid("li"), "runs": li.runs()} for li in el.children if isinstance(li, El) and li.tag == "li"]
                 if items:
@@ -205,7 +214,9 @@ class Importer:
                 blocks.append({"type": "h", "styleRole": "labelStrong", "runs": el.runs()})
                 self.use(el)
             elif el.tag == "pre" and el.text():
-                blocks.append({"type": "p", "runs": [{"text": line, "code": True} for line in [_raw_text(el).strip("\n")]]})
+                # 段落の中の改行は表示で 1 行につながるため、pre は行ごとに段落へ分ける
+                for line in _raw_text(el).strip("\n").split("\n"):
+                    blocks.append({"type": "p", "runs": [{"text": line.rstrip() or " ", "code": True}]})
                 self.use(el)
             elif el.tag in ("p", "blockquote") and el.text():
                 blocks.append({"type": "p", "runs": el.runs()})

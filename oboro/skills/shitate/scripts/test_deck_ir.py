@@ -113,6 +113,16 @@ class SchemaTest(unittest.TestCase):
         with self.assertRaises(S.DeckIrError):
             compile_deck.compile_deck(ir, compile_deck.load_theme_tokens("swiss-technical", data_dir=Path(tempfile.mkdtemp())))
 
+    def test_align_change_recorded_in_human_overrides_stays_valid(self):
+        ir = sample_ir()
+        lead = node(ir, "sl_01", "nd_lead01")
+        lead["align"] = "center"
+        # Sidecar（model.js）が文字揃えの変更を記録する形
+        lead["provenance"]["humanOverrides"]["align"] = {"value": "center", "updatedAt": "2026-12-24T10:00:00+09:00", "txId": "tx_1"}
+        lead["provenance"]["humanOverrides"]["role"] = {"value": "lead", "updatedAt": "2026-12-24T10:00:00+09:00", "txId": "tx_2"}
+        self.assertEqual(S.validate(ir), [])
+        compile_deck.compile_deck(ir, compile_deck.load_theme_tokens("swiss-technical", data_dir=Path(tempfile.mkdtemp())))
+
     def test_notes_with_html_comment_survive_in_browser_and_qa(self):
         ir = sample_ir()
         ir["slides"][0]["speakerNotes"]["markdown"] = "<!-- <script> の話"
@@ -540,6 +550,17 @@ class PptxExportTest(unittest.TestCase):
 
 
 class ImportV1Test(unittest.TestCase):
+    def test_blockquote_once_pre_lines_and_loose_div_text(self):
+        page = """<html><body><article data-doc-type="html-deck" data-theme="swiss-technical">
+<section class="slide"><h2>本文</h2><div class="slide-body"><blockquote><p>引用の文</p></blockquote><pre>a = 1
+b = 2</pre><div class="conclusion">結論: 採用する</div></div></section></article></body></html>"""
+        ir, warnings = import_deck_v1.import_v1(page, Path(tempfile.mkdtemp()))
+        texts = [r["text"] for n in ir["slides"][0]["nodes"] for b in n["blocks"] for r in b.get("runs", [])]
+        self.assertEqual(texts.count("引用の文"), 1)
+        self.assertIn("a = 1", texts)
+        self.assertIn("b = 2", texts)
+        self.assertTrue(any("結論: 採用する" in w for w in warnings), warnings)
+
     def test_lossy_content_is_reported_and_svg_stays_valid_xml(self):
         kpi = "".join(f'<div class="kpi-card"><span class="kpi-label">K{i}</span><span class="kpi-num">{i}</span></div>' for i in range(1, 6))
         cols = "".join(f"<div><h3>列{i}</h3><p>本文{i}</p></div>" for i in range(1, 4))

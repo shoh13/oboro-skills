@@ -164,4 +164,15 @@ assert.equal(SM.contrast('#000000', '#FFFFFF'), 21);
 assert.equal(SM.contrast('#52565E', '#EFEFEB'), 6.39);
 assert.equal(SM.contrast('var(--x)', '#FFFFFF'), null);
 
+// 9) 全スライド × 全レイアウトの切替結果（Python 側で解決後の矩形がスライド内に収まるかを確かめる）
+out.switches = {};
+for (const s of sample.slides) {
+  for (const l of sample.layouts) {
+    if (l.layoutId === s.layoutId) continue;
+    const d = SM.newDoc(sample);
+    SM.commit(d, { steps: SM.switchLayoutSteps(d.ir, s.slideId, l.layoutId) });
+    out.switches[`${s.slideId}>${l.layoutId}`] = SM.slideById(d.ir, s.slideId);
+  }
+}
+
 process.stdout.write(JSON.stringify(out));
