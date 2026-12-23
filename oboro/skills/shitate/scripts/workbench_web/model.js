@@ -300,7 +300,8 @@ const SM = (() => {
 
   // ------------------------------------------------------------ レイアウト切替（スロット自動対応）
   const CONTENT_ROLES = ['primary', 'visual', 'statement', 'kpis', 'secondary', 'body', 'evidence', 'takeaway', 'note', 'lead', 'meta'];
-  function switchLayoutSteps(ir, slideId, layoutId) {
+  /** geo（ノード ID → 切替前の表示矩形）を渡すと、受け皿がないノードはその位置に残す。 */
+  function switchLayoutSteps(ir, slideId, layoutId, geo) {
     const slide = slideById(ir, slideId);
     const layouts = Object.fromEntries(ir.layouts.map(l => [l.layoutId, l]));
     const oldLy = layouts[slide.layoutId]; const newLy = layouts[layoutId];
@@ -310,17 +311,19 @@ const SM = (() => {
     const steps = [{ op: 'set', path: ['slides', slideId, 'layoutId'], value: layoutId }];
     const nodes = slide.nodes.filter(n => n.slotId && oldRole[n.slotId]);
     const assign = {};
+    // 空いた受け皿を優先し、なければ Auto Layout の受け皿（複数のノードを並べられる）に入れる
+    const pick = ok => free.find(p => !used.has(p.slotId) && ok(p)) || free.find(p => p.autoLayout && ok(p));
     // 1) 同じ役割を出現順に対応付ける（(role, ordinal)）
     for (const n of nodes) {
       const role = oldRole[n.slotId];
-      const ph = free.find(p => !used.has(p.slotId) && (p.role === role || (role === 'title' && p.role === 'coverTitle') || (role === 'coverTitle' && p.role === 'title'))
+      const ph = pick(p => (p.role === role || (role === 'title' && p.role === 'coverTitle') || (role === 'coverTitle' && p.role === 'title'))
         && (p.allowedKinds || []).includes(n.kind));
       if (ph) { used.add(ph.slotId); assign[n.id] = ph; }
     }
     // 2) 残りは本文系の受け皿へ reflowOrder 順に入れる
     for (const n of nodes) {
       if (assign[n.id]) continue;
-      const ph = free.find(p => !used.has(p.slotId) && CONTENT_ROLES.includes(p.role) && (p.allowedKinds || []).includes(n.kind));
+      const ph = pick(p => CONTENT_ROLES.includes(p.role) && (p.allowedKinds || []).includes(n.kind));
       if (ph) { used.add(ph.slotId); assign[n.id] = ph; }
     }
     for (const n of nodes) {
@@ -331,8 +334,10 @@ const SM = (() => {
         if (n.role !== undefined || ph.role) steps.push({ op: 'set', path: base.concat(['role']), value: ph.role === 'visual' ? (n.role || 'body') : ph.role });
         steps.push({ op: 'set', path: base.concat(['transform']), value: { ...ph.frame, rotationDeg: (n.transform && n.transform.rotationDeg) || 0 } });
       } else {
-        // 受け皿がないノードは消さず、論理座標を保ったまま独立ノードとして残す
+        // 受け皿がないノードは消さず、切替前に見えていた位置のまま独立ノードとして残す
         steps.push({ op: 'set', path: base.concat(['slotId']), value: null });
+        const r = geo && geo[n.id];
+        if (r) steps.push({ op: 'set', path: base.concat(['transform']), value: { x: r.x, y: r.y, w: r.w, h: r.h, rotationDeg: (n.transform && n.transform.rotationDeg) || 0 } });
       }
     }
     return steps;
@@ -438,6 +443,11 @@ const SM = (() => {
     const steps = [{ op: 'remove', path: ['slides', slideId, 'nodes', groupId] }];
     g.nodes.forEach((c, i) => steps.push({ op: 'insert', path: ['slides', slideId, 'nodes'], index: index + i,
       value: { ...clone(c), transform: { ...c.transform, x: c.transform.x + g.transform.x, y: c.transform.y + g.transform.y } } }));
+    // グループを指す Fragments は子ノードを指すように置き換える
+    if ((slide.fragments || []).some(f => f.targets.some(t => t.nodeId === groupId))) {
+      const frags = slide.fragments.map(f => ({ ...f, targets: f.targets.flatMap(t => t.nodeId === groupId ? g.nodes.map(c => ({ ...t, nodeId: c.id })) : [t]) }));
+      steps.push({ op: 'set', path: ['slides', slideId, 'fragments'], value: frags });
+    }
     return steps;
   }
   function zOrderSteps(container, basePath, ids, mode) {

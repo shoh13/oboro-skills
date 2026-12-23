@@ -100,11 +100,11 @@ python3 "${CLAUDE_SKILL_DIR}/scripts/deck_patch.py" <deck.html> <patch.json>
 
 ## v1.0 の html-deck と .pptx
 
-- 手書きの v1.0 `html-deck` は、`import_deck_v1.py <v1.html> -o <v2.html>` で v2.0 へ取り込める。図解の SVG は、`<g>` の中に `<rect>` と `<text>` を置く規約に沿っていれば、編集できる図形とコネクタへ変換される。
+- 手書きの v1.0 `html-deck` は、`import_deck_v1.py <v1.html> -o <v2.html>` で v2.0 へ取り込める。図解の SVG は、`<g>` の中に `<rect>` と `<text>` を置く規約に沿っていれば、編集できる図形とコネクタへ変換される。写せなかった要素（5 枚目以降の KPI、3 列目以降のカラムなど）は警告に出るため、警告を読んで手で補う。
 - PowerPoint 形式が必要なときは `export_pptx.py <deck.html> -o <out.pptx>` で片方向に書き出す。図解はグループ図形、チャートは図形群、表は PowerPoint の表、ノートはノートページになる。`.pptx` の再取り込みはできず、日本語組版（`palt`・ぶら下げ）は PowerPoint で完全には一致しないため、厳密な配布版には A4 PDF を使う。
 
 ## 完了条件
 
-- `compile_deck.py` が警告なしで完了し、`qa_check.py --driver playwright` が `PASS` になる（デスクトップ・タブレット・スマホ幅のはみ出しと重なりゼロ、テキストノードの Overset ゼロ、`#deck-ir` のスキーマ違反ゼロ、`irSha256` 一致、印刷時に全 Fragments が表示、PDF ページ数が `hidden: false` のスライド数と一致、A4 横）。
+- `compile_deck.py` が警告なしで完了し、`qa_check.py --driver playwright` が `PASS` になる（デスクトップ・タブレット・スマホ幅のはみ出しと重なりゼロ、テキスト・表・KPI カードの Overset ゼロ、`#deck-ir` のスキーマ違反ゼロ、`irSha256` 一致、印刷時に全 Fragments が表示、PDF ページ数が `hidden: false` のスライド数と一致、A4 横）。
 - 1 スライド 1 メッセージが守られ、箇条書きだけのスライドが 3 枚以上続いていない。
 - 各スライドに発表者ノートがある。

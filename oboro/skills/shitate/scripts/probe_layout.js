@@ -305,15 +305,18 @@
   // 8b. html-deck v2.0: node-level Overset, print-time Fragments visibility, connector labels over nodes.
   // Desktop/print font sizes are read from getComputedStyle, which reports the logical (pre-scale) size of .slide-stage.
   const nodeOverset = [];
-  document.querySelectorAll('div[data-node-id][data-node-kind="text"]').forEach(el => {
-    const style = getComputedStyle(el);
+  // Tables clip inside .table-wrap, so measure that box; KPI cards overflow their .kpi child into the node box.
+  document.querySelectorAll('div[data-node-id]:is([data-node-kind="text"], [data-node-kind="table"], [data-node-kind="kpi-card"])').forEach(node => {
+    const style = getComputedStyle(node);
     if (style.display === 'none' || style.position === 'static') return;
+    const el = node.querySelector(':scope > .table-wrap') || node;
     const dy = el.scrollHeight - el.clientHeight;
     const dx = el.scrollWidth - el.clientWidth;
     if (dy > 2 || dx > 2) {
-      const slide = el.closest('[data-slide-id]');
+      const slide = node.closest('[data-slide-id]');
       nodeOverset.push({
-        node: el.getAttribute('data-node-id'),
+        node: node.getAttribute('data-node-id'),
+        kind: node.getAttribute('data-node-kind'),
         slide: slide ? slide.getAttribute('data-slide-id') : null,
         overflowY: dy,
         overflowX: dx,

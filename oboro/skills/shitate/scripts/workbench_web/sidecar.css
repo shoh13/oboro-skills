@@ -49,6 +49,7 @@ body:has(.banner:not([hidden])) .shell { height: calc(100vh - 44px - 36px); }
 .sorter-list li.current { border-color: var(--sel); }
 .sorter-list li.hidden-slide .thumb { opacity: 0.4; }
 .sorter-list li.drop-before { box-shadow: 0 -3px 0 var(--accent); }
+.sorter-list li.drop-after { box-shadow: 0 3px 0 var(--accent); }
 .thumb { position: relative; width: 176px; height: 99px; overflow: hidden; background: #fff; border: 1px solid var(--line); }
 .thumb iframe { width: 1280px; height: 720px; border: 0; transform: scale(0.1375); transform-origin: 0 0; pointer-events: none; }
 .thumb-meta { display: flex; align-items: center; gap: 4px; margin-top: 2px; font-size: 11px; color: var(--muted); }

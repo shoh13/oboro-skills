@@ -47,8 +47,12 @@ def emu(v: float) -> int:
     return int(round(float(v) * EMU))
 
 
+# XML 1.0 で書けない制御文字。残すとパーツ全体が XML として解析できなくなる
+XML_INVALID_RE = re.compile("[\x00-\x08\x0b\x0c\x0e-\x1f\ufffe\uffff]")
+
+
 def x(text: object) -> str:
-    return escape(str(text), {'"': "&quot;"})
+    return escape(XML_INVALID_RE.sub("", str(text)), {'"': "&quot;"})
 
 
 class Ctx:

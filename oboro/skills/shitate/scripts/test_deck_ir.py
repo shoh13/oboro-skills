@@ -80,8 +80,12 @@ class SchemaTest(unittest.TestCase):
 
     def test_body_text_with_issue_number_is_not_a_color(self):
         ir = sample_ir()
-        node(ir, "sl_01", "nd_lead01")["blocks"][0]["runs"][0]["text"] = "PR #128 と #abc の件"
-        self.assertEqual(S.validate(ir), [])
+        for text in ("PR #128 と #abc の件", "修正 (#128)", "Issue: #123", "#128"):
+            node(ir, "sl_01", "nd_lead01")["blocks"][0]["runs"][0]["text"] = text
+            ir["slides"][0]["speakerNotes"]["markdown"] = text
+            self.assertEqual(S.validate(ir), [], text)
+        node(ir, "sl_01", "nd_lead01")["style"] = {**node(ir, "sl_01", "nd_lead01").get("style", {}), "fill": "#128"}
+        self.assertTrue(any("raw hex" in e or "fill" in e for e in S.validate(ir)))
 
     def test_script_json_escapes_closing_script_and_line_separators(self):
         out = S.script_json("deck-ir", {"t": "</script><b>\u2028"})
@@ -89,6 +93,33 @@ class SchemaTest(unittest.TestCase):
         self.assertIn("\\u2028", out)
         html = f"<html><body>{out}</body></html>"
         self.assertEqual(S.extract_ir(html), {"t": "</script><b>\u2028"})
+        self.assertNotIn("<", out[out.index(">") + 1: out.rindex("</script>")])
+
+    def test_markup_in_role_align_weight_and_asset_size_is_rejected(self):
+        bad = 'x"><img src=x onerror=alert(1)>'
+        cases = [
+            lambda ir: node(ir, "sl_01", "nd_lead01").__setitem__("role", bad),
+            lambda ir: node(ir, "sl_01", "nd_lead01").__setitem__("align", bad),
+            lambda ir: ir["masters"][0]["chrome"][1].__setitem__("align", bad),
+            lambda ir: ir["masters"][0]["typography"]["body"].__setitem__("weight", "700;color:red"),
+            lambda ir: ir["assets"].__setitem__("img_x", {"mime": "image/png", "dataUri": "data:image/png;base64,AA", "width": bad, "height": 1}),
+        ]
+        for i, mutate in enumerate(cases):
+            ir = sample_ir()
+            mutate(ir)
+            self.assertTrue(S.validate(ir), f"case {i} must be rejected")
+        ir = sample_ir()
+        node(ir, "sl_01", "nd_lead01")["role"] = bad
+        with self.assertRaises(S.DeckIrError):
+            compile_deck.compile_deck(ir, compile_deck.load_theme_tokens("swiss-technical", data_dir=Path(tempfile.mkdtemp())))
+
+    def test_notes_with_html_comment_survive_in_browser_and_qa(self):
+        ir = sample_ir()
+        ir["slides"][0]["speakerNotes"]["markdown"] = "<!-- <script> の話"
+        node(ir, "sl_01", "nd_lead01")["blocks"][0]["runs"][0]["text"] = '<div contenteditable="true">'
+        html = compile_deck.compile_deck(ir, compile_deck.load_theme_tokens("swiss-technical", data_dir=Path(tempfile.mkdtemp())))["html"]
+        self.assertEqual(S.extract_ir(html), ir)
+        self.assertEqual(qa_check.EDITING_RESIDUE_RE.findall(html), [])
 
 
 class CompileTest(unittest.TestCase):
@@ -291,6 +322,24 @@ class MergeTest(unittest.TestCase):
         self.assertEqual(node(both["merged"], "sl_03", "nd_box_redis_l1")["transform"]["y"], 210)
         self.assertEqual(S.validate(both["merged"]), [])
 
+    def test_both_on_list_node_and_slide_renews_item_ids_and_sub_targets(self):
+        base = sample_ir()
+        local = copy.deepcopy(base)
+        remote = copy.deepcopy(base)
+        node(local, "sl_03", "nd_bullets03")["transform"]["y"] = 150
+        node(remote, "sl_03", "nd_bullets03")["transform"]["y"] = 160
+        res = deck_merge.merge3(base, local, remote)
+        both = deck_merge.merge3(base, local, remote, {c["key"]: "both" for c in res["conflicts"]})
+        self.assertEqual(both["errors"], [])
+        self.assertTrue(both["autoMerged"])
+        slide = next(s for s in base["slides"] if s["slideId"] == "sl_03")
+        clone = deck_merge._fresh_ids(slide, deck_merge._all_ids(base))
+        merged = copy.deepcopy(base)
+        merged["slides"].append(clone)
+        self.assertEqual(S.validate(merged), [])
+        subs = [t["subTarget"] for f in clone["fragments"] for t in f["targets"] if "subTarget" in t]
+        self.assertTrue(subs and all(sub.endswith("_l1") for sub in subs), subs)
+
     def test_delete_versus_modify_is_a_conflict(self):
         base = sample_ir()
         local = copy.deepcopy(base)
@@ -418,6 +467,16 @@ class PptxExportTest(unittest.TestCase):
     def setUp(self):
         self.tokens = compile_deck.load_theme_tokens("swiss-technical", data_dir=Path(tempfile.mkdtemp()))
 
+    def test_control_characters_do_not_break_xml(self):
+        ir = sample_ir()
+        node(ir, "sl_01", "nd_lead01")["blocks"][0]["runs"][0]["text"] = "前\u000b後\u0001"
+        ir["slides"][0]["speakerNotes"]["markdown"] = "ノート\u000c"
+        with zipfile.ZipFile(io.BytesIO(export_pptx.export_pptx_bytes(ir, self.tokens))) as z:
+            for name in z.namelist():
+                if name.endswith(".xml") or name.endswith(".rels"):
+                    ET.fromstring(z.read(name))
+            self.assertIn("前後", z.read("ppt/slides/slide1.xml").decode("utf-8"))
+
     def test_package_is_well_formed_and_complete(self):
         ir = sample_ir()
         png = "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg=="
@@ -480,6 +539,36 @@ class PptxExportTest(unittest.TestCase):
 
 
 class ImportV1Test(unittest.TestCase):
+    def test_lossy_content_is_reported_and_svg_stays_valid_xml(self):
+        kpi = "".join(f'<div class="kpi-card"><span class="kpi-label">K{i}</span><span class="kpi-num">{i}</span></div>' for i in range(1, 6))
+        cols = "".join(f"<div><h3>列{i}</h3><p>本文{i}</p></div>" for i in range(1, 4))
+        svg = ('<svg viewBox="0 0 200 100" role="img" aria-label="A &amp; B"><defs><marker id="m" markerWidth="8" markerHeight="8" refX="4" refY="4">'
+               '<path d="M0,0 L8,4 L0,8 z"/></marker></defs><circle cx="50" cy="50" r="20" fill="var(--accent)"/>'
+               '<path d="M70,50 L150,50" stroke="var(--accent)" marker-end="url(#m)"/><text x="10" y="90">R&amp;D &nbsp;</text></svg>')
+        page = f"""<html><head><title>t</title></head><body><article data-doc-type="html-deck" data-theme="swiss-technical">
+<section class="slide" data-section-id="sec-01"><h2>KPI</h2><div class="slide-kpis">{kpi}</div></section>
+<section class="slide" data-section-id="sec-02"><h2>列</h2><div class="slide-cols">{cols}</div></section>
+<section class="slide" data-section-id="sec-03"><h2>本文</h2><div class="slide-body"><h3>見出し</h3><p>詳細は <a href="https://example.com/x">こちら</a></p><pre>a = 1
+b = 2</pre></div></section>
+<section class="slide" data-section-id="sec-04"><h2>図</h2>{svg}<table><tr><th>x</th></tr><tr><td>1</td></tr></table></section>
+</article></body></html>"""
+        ir, warnings = import_deck_v1.import_v1(page, Path(tempfile.mkdtemp()))
+        joined = "\n".join(warnings)
+        self.assertIn("sl_01: <div> を取り込めませんでした（K5", joined)  # 5 枚目の KPI
+        self.assertIn("列3", joined)
+        self.assertIn("sl_04: <table>", joined)
+        texts = json.dumps(ir["slides"][2], ensure_ascii=False)
+        for needed in ("見出し", "https://example.com/x", "a = 1"):
+            self.assertIn(needed, texts)
+        asset = next(iter(ir["assets"].values()))
+        import base64
+
+        src = base64.b64decode(asset["dataUri"].split(",", 1)[1]).decode("utf-8")
+        root = ET.fromstring(src)
+        self.assertEqual(root.get("aria-label"), "A & B")
+        self.assertIn("markerWidth", src)
+        self.assertIn("refX", src)
+
     def test_v1_fixture_becomes_editable_v2_deck(self):
         ir, warnings = import_deck_v1.import_v1((FIXTURES / "html-deck-sample.html").read_text(encoding="utf-8"), Path(tempfile.mkdtemp()))
         self.assertEqual(S.validate(ir), [])
@@ -542,6 +631,33 @@ class DeckPlaywrightTest(unittest.TestCase):
             code, report = qa_check.run_qa(out, driver="playwright")
             self.assertEqual(code, 0, report["violations"])
             self.assertEqual(report["pdf"]["pageCount"], 4)
+
+    def test_table_and_kpi_overflow_fail_qa_and_html_comment_in_notes_parses(self):
+        ir = sample_ir()
+        table = node(ir, "sl_05", "nd_table05")
+        table["rows"] = (table["rows"] * 4)[:12]
+        node(ir, "sl_02", "nd_kpi_p95")["description"] = "読取 API 応答の上限目標。キャッシュ層の失効が集中すると DB への読取が増え、上限を超えるおそれがあるため、ジッタで分散させる。" * 3
+        ir["slides"][0]["speakerNotes"]["markdown"] = "<!-- <script> の話"
+        tokens = compile_deck.load_theme_tokens("swiss-technical", data_dir=Path(tempfile.mkdtemp()))
+        res = compile_deck.compile_deck(ir, tokens)
+        self.assertTrue(any("nd_table05" in w for w in res["warnings"]), res["warnings"])
+        self.assertTrue(any("nd_kpi_p95" in w for w in res["warnings"]), res["warnings"])
+        with tempfile.TemporaryDirectory() as tmp:
+            bad = Path(tmp) / "overflow.html"
+            bad.write_text(res["html"], encoding="utf-8")
+            code, report = qa_check.run_qa(bad, driver="playwright")
+            self.assertEqual(code, 1)
+            desktop = next(r for r in report["browser"] if r["viewportLabel"] == "desktop-1280")
+            self.assertEqual({o["node"] for o in desktop["nodeOverset"]}, {"nd_table05", "nd_kpi_p95"})
+            from playwright.sync_api import sync_playwright
+
+            with sync_playwright() as p:
+                browser = p.chromium.launch()
+                page = browser.new_page()
+                page.goto(bad.resolve().as_uri())
+                notes = page.evaluate("JSON.parse(document.getElementById('deck-ir').textContent).slides[0].speakerNotes.markdown")
+                self.assertEqual(notes, "<!-- <script> の話")
+                browser.close()
 
     def test_node_overset_and_runtime_fragments(self):
         from playwright.sync_api import sync_playwright

@@ -16,9 +16,11 @@ from __future__ import annotations
 
 import argparse
 import base64
+import html
 import json
 import re
 import sys
+import xml.etree.ElementTree as ET
 from html.parser import HTMLParser
 from pathlib import Path
 
@@ -32,12 +34,17 @@ import workbench_io  # noqa: E402
 
 VOID = {"area", "base", "br", "col", "embed", "hr", "img", "input", "link", "meta", "source", "track", "wbr"}
 VAR_RE = re.compile(r"^\s*var\((--[a-z0-9-]+)\)\s*$")
+XML_ENTITIES = {"amp", "lt", "gt", "quot", "apos"}
+# 取り込み漏れを検出する対象。これらが変換に使われずに残ったら警告する
+CONTENT_TAGS = {"p", "ul", "ol", "h1", "h2", "h3", "h4", "h5", "h6", "pre", "blockquote", "table", "svg", "img", "figure", "dl"}
 
 
 class El:
     def __init__(self, tag: str, attrs: dict, parent: "El | None"):
         self.tag, self.attrs, self.parent = tag, attrs, parent
         self.children: list[El | str] = []
+        self.start: int | None = None  # 元の HTML での開始・終了位置（SVG をそのまま切り出すため）
+        self.end: int | None = None
 
     def cls(self) -> set[str]:
         return set((self.attrs.get("class") or "").split())
@@ -61,15 +68,15 @@ class El:
     def runs(self) -> list[dict]:
         out: list[dict] = []
 
-        def walk(el: El, bold: bool, code: bool) -> None:
+        def walk(el: El, bold: bool, code: bool, href: str | None) -> None:
             for c in el.children:
                 if isinstance(c, str):
                     if c:
-                        out.append({"text": c, **({"bold": True} if bold else {}), **({"code": True} if code else {})})
+                        out.append({"text": c, **({"bold": True} if bold else {}), **({"code": True} if code else {}), **({"href": href} if href else {})})
                 else:
-                    walk(c, bold or c.tag in ("strong", "b"), code or c.tag == "code")
+                    walk(c, bold or c.tag in ("strong", "b"), code or c.tag == "code", c.attrs.get("href") if c.tag == "a" else href)
 
-        walk(self, False, False)
+        walk(self, False, False, None)
         merged: list[dict] = []
         for r in out:
             r["text"] = re.sub(r"\s+", " ", r["text"])
@@ -84,8 +91,10 @@ class El:
 
 
 class TreeBuilder(HTMLParser):
-    def __init__(self):
+    def __init__(self, text: str = ""):
         super().__init__(convert_charrefs=True)
+        self.line_starts = [0] + [m.end() for m in re.finditer("\n", text)]
+        self.source = text
         self.root = El("#root", {}, None)
         self.cur = self.root
         self.raw: dict[str, list[str]] = {"style": [], "script": []}
@@ -93,6 +102,7 @@ class TreeBuilder(HTMLParser):
 
     def handle_starttag(self, tag, attrs):
         el = El(tag, {k: (v or "") for k, v in attrs}, self.cur)
+        el.start = self._offset()
         self.cur.children.append(el)
         if tag in ("style", "script"):
             self._raw_tag = tag
@@ -109,7 +119,15 @@ class TreeBuilder(HTMLParser):
         while node is not None and node.tag != tag:
             node = node.parent
         if node is not None and node.parent is not None:
+            pos = self._offset()
+            node.end = self.source.find(">", pos) + 1 if pos is not None else None
             self.cur = node.parent
+
+    def _offset(self) -> int | None:
+        if not self.source:
+            return None
+        line, col = self.getpos()
+        return self.line_starts[line - 1] + col
 
     def handle_data(self, data):
         if self._raw_tag:
@@ -119,7 +137,7 @@ class TreeBuilder(HTMLParser):
 
 
 def parse_html(text: str) -> TreeBuilder:
-    tb = TreeBuilder()
+    tb = TreeBuilder(text)
     tb.feed(text)
     tb.close()
     return tb
@@ -138,6 +156,31 @@ class Importer:
         self.warnings: list[str] = []
         self.ids: set[str] = set()
         self.assets: dict[str, dict] = {}
+        self.used: set[int] = set()
+
+    def use(self, *els: "El | None") -> None:
+        self.used.update(id(e) for e in els if e is not None)
+
+    def covered(self, el: El) -> bool:
+        cur: El | None = el
+        while cur is not None:
+            if id(cur) in self.used:
+                return True
+            cur = cur.parent
+        return False
+
+    def report_unused(self, sec: El, sid: str) -> None:
+        """変換に使われなかった本文要素を警告に出す（無言で内容が消えないようにする）。"""
+        covered = self.covered
+        reported: list[El] = []
+        for el in sec.find_all(lambda e: e.tag in CONTENT_TAGS or "kpi-card" in e.cls()):
+            if covered(el) or any(_is_ancestor(r, el) for r in reported):
+                continue
+            if el.tag not in ("svg", "img", "table") and not el.text():
+                continue
+            reported.append(el)
+            label = el.text()[:40] or el.attrs.get("aria-label", "") or el.attrs.get("alt", "")
+            self.warnings.append(f"{sid}: <{el.tag}> を取り込めませんでした（{label}）")
 
     def nid(self, base: str) -> str:
         base = re.sub(r"[^A-Za-z0-9_-]", "_", base)[:40]
@@ -157,10 +200,16 @@ class Importer:
                 items = [{"itemId": self.nid("li"), "runs": li.runs()} for li in el.children if isinstance(li, El) and li.tag == "li"]
                 if items:
                     blocks.append({"type": "bulletList" if el.tag == "ul" else "numberList", "items": items})
-            elif el.tag in ("h3", "h4"):
+                    self.use(el)
+            elif el.tag in ("h2", "h3", "h4", "h5", "h6"):
                 blocks.append({"type": "h", "styleRole": "labelStrong", "runs": el.runs()})
+                self.use(el)
+            elif el.tag == "pre" and el.text():
+                blocks.append({"type": "p", "runs": [{"text": line, "code": True} for line in [_raw_text(el).strip("\n")]]})
+                self.use(el)
             elif el.tag in ("p", "blockquote") and el.text():
                 blocks.append({"type": "p", "runs": el.runs()})
+                self.use(el)
         return blocks
 
     def text_node(self, sid: str, slot: dict, blocks: list[dict], role: str | None = None, **extra) -> dict:
@@ -232,7 +281,7 @@ class Importer:
 
     def svg_image(self, svg: El, sid: str, slot: dict) -> dict:
         """規約外の SVG は、:root の色を埋めた画像アセットとして残す（テーマ切替には追従しない）。"""
-        src = self._serialize(svg)
+        src = self._svg_source(svg)
         src = re.sub(r"var\((--[a-z0-9-]+)\)", lambda m: self.root_tokens.get(m.group(1), "currentColor"), src)
         if "xmlns=" not in src[:200]:
             src = src.replace("<svg", '<svg xmlns="http://www.w3.org/2000/svg"', 1)
@@ -243,8 +292,22 @@ class Importer:
                 "transform": {**slot["frame"], "rotationDeg": 0}, "zIndex": 2, "locked": False, "visible": True,
                 "provenance": {"authoredBy": "ai", "pinnedProps": [], "humanOverrides": {}}}
 
+    def _svg_source(self, svg: El) -> str:
+        """元の HTML から SVG の範囲をそのまま切り出す（markerWidth などの大文字小文字を保つ）。XML として読めなければ木から組み立て直す。"""
+        if svg.start is not None and svg.end:
+            raw = self.text[svg.start:svg.end]
+            raw = re.sub(r"&(?!#\d+;|#x[0-9a-fA-F]+;|[A-Za-z][A-Za-z0-9]*;)", "&amp;", raw)
+            raw = re.sub(r"&([A-Za-z][A-Za-z0-9]*);", lambda m: m.group(0) if m.group(1) in XML_ENTITIES
+                         else "".join(f"&#{ord(ch)};" for ch in html.unescape(m.group(0))) if html.unescape(m.group(0)) != m.group(0) else f"&amp;{m.group(1)};", raw)
+            try:
+                ET.fromstring(raw.replace("<svg", '<svg xmlns="http://www.w3.org/2000/svg"', 1) if "xmlns=" not in raw[:200] else raw)
+                return raw
+            except ET.ParseError:
+                pass
+        return self._serialize(svg)
+
     def _serialize(self, el: El) -> str:
-        attrs = "".join(f' {k}="{v}"' for k, v in el.attrs.items())
+        attrs = "".join(f' {k}="{compile_deck.esc(v)}"' for k, v in el.attrs.items())
         if el.tag == "svg" and "viewbox" in el.attrs:
             attrs = attrs.replace(" viewbox=", " viewBox=")
         inner = "".join(compile_deck.esc(c) if isinstance(c, str) else self._serialize(c) for c in el.children)
@@ -264,6 +327,10 @@ class Importer:
         h1 = has(lambda e: e.tag == "h1")
         title = h1 or has(lambda e: e.tag == "h2")
         body_root = has(lambda e: "slide-body" in e.cls()) or sec
+        self.use(kicker, footer, title)
+        flow = ("p", "ul", "ol", "blockquote", "pre", "h3", "h4", "h5", "h6")
+        # まだ使っていない本文要素（リストの中の段落は親のリストと一緒に写す）
+        free = lambda root, *skip: [e for e in root.find_all(lambda e: e.tag in flow and not _inside_list(e) and not any(_inside(e, k) for k in skip)) if not self.covered(e)]  # noqa: E731
         nodes: list[dict] = []
         if h1:
             ly = layouts["ly_cover"]
@@ -285,6 +352,7 @@ class Importer:
         lid = ly["layoutId"]
         if lid == "ly_cover":
             lead = has(lambda e: "slide-lead" in e.cls())
+            self.use(lead)
             if lead:
                 nodes.append(self.text_node(sid, slots["lead"], [{"type": "p", "runs": lead.runs()}]))
             if footer_text:
@@ -292,26 +360,30 @@ class Importer:
                 footer_text = ""
         elif lid == "ly_kpi_strip":
             cards = sec.find_all(lambda e: "kpi-card" in e.cls() or "kpi-cell" in e.cls())
+            self.use(*cards[:4])
             for card in cards[:4]:
                 get = lambda *names: next((e.text() for e in card.find_all(lambda e: e.cls() & set(names))), "")  # noqa: E731
                 nodes.append({"id": self.nid(f"nd_{sid}_kpi"), "kind": "kpi-card", "slotId": "kpis", "transform": {**slots["kpis"]["frame"], "rotationDeg": 0},
                               "zIndex": 1, "locked": False, "visible": True, "label": get("kpi-label"), "value": get("kpi-num", "kpi-value"),
                               "delta": get("kpi-delta"), "description": get("kpi-desc"), "emphasisToken": "token:--accent",
                               "provenance": {"authoredBy": "ai", "pinnedProps": [], "humanOverrides": {}}})
-            rest = [e for e in body_root.find_all(lambda e: e.tag == "p" and not (e.cls() & {"kpi-desc", "slide-kicker"}) and not _inside(e, "kpi-card"))]
+            rest = free(body_root, "kpi-card", "kpi-cell")
             if rest:
                 nodes.append(self.text_node(sid, slots["note"], self.blocks_of(rest)))
         elif lid == "ly_visual_split":
-            nodes.append(self.diagram(sec.find(lambda e: e.tag == "svg"), sid, slots["visual"]))
-            body = [e for e in body_root.find_all(lambda e: e.tag in ("ul", "ol", "p") and not _inside(e, "svg") and not _inside_list(e))]
+            svg = sec.find(lambda e: e.tag == "svg")
+            self.use(svg)
+            nodes.append(self.diagram(svg, sid, slots["visual"]))
+            body = free(body_root, "svg")
             nodes.append(self.text_node(sid, slots["body"], self.blocks_of(body), constraints={"sizingX": "fill", "sizingY": "hug"}))
         elif lid == "ly_two_column":
             cols = [c for c in has(lambda e: "slide-cols" in e.cls()).children if isinstance(c, El)]
             for col, slot in zip(cols[:2], ("primary", "secondary")):
-                parts = col.find_all(lambda e: e.tag in ("h3", "h4", "ul", "ol", "p") and not _inside_list(e))
+                parts = free(col)
                 nodes.append(self.text_node(sid, slots[slot], self.blocks_of(parts)))
         elif lid == "ly_table_matrix":
             table = has(lambda e: e.tag == "table")
+            self.use(table)
             head = [th.text() for th in table.find_all(lambda e: e.tag == "th" and _inside(e, "thead"))]
             body_rows = [[td.text() for td in tr.find_all(lambda e: e.tag in ("td", "th"))] for tr in table.find_all(lambda e: e.tag == "tr" and not _inside(e, "thead"))]
             if not head and body_rows:
@@ -323,15 +395,16 @@ class Importer:
             nodes.append({"id": self.nid(f"nd_{sid}_table"), "kind": "table", "slotId": "table", "transform": {**slots["table"]["frame"], "rotationDeg": 0}, "zIndex": 2,
                           "locked": False, "visible": True, "mobile": "stack-cards", "columns": cols, "rows": [(r + [""] * width)[:width] for r in body_rows],
                           "provenance": {"authoredBy": "ai", "pinnedProps": [], "humanOverrides": {}}})
-            rest = [e for e in body_root.find_all(lambda e: e.tag == "p" and not _inside(e, "table") and "slide-kicker" not in e.cls())]
+            rest = free(body_root, "table")
             if rest:
                 nodes.append(self.text_node(sid, slots["note"], self.blocks_of(rest)))
         else:
-            paras = [e for e in body_root.find_all(lambda e: e.tag in ("p", "ul", "ol", "blockquote") and "slide-kicker" not in e.cls() and not _inside_list(e) and not _inside(e, "footer"))]
+            paras = free(body_root)
             if paras:
                 nodes.append(self.text_node(sid, slots["statement"], self.blocks_of(paras[:1])))
                 if paras[1:]:
                     nodes.append(self.text_node(sid, slots["evidence"], self.blocks_of(paras[1:])))
+        self.report_unused(sec, sid)
         return {"slideId": sid, "sectionId": sec_id if S.SECTION_ID_RE.match(sec_id) else f"sec-{index:02d}", "layoutId": lid, "hidden": False,
                 "footerText": footer_text, "chromeOverrides": {}, "nodes": nodes, "connectors": [], "fragments": [],
                 "speakerNotes": {"markdown": "", "estimatedSeconds": 0}}
@@ -373,6 +446,20 @@ def _inside(el: El, tag_or_cls: str) -> bool:
 
 def _inside_list(el: El) -> bool:
     return _inside(el, "li")
+
+
+def _is_ancestor(anc: El, el: El) -> bool:
+    cur = el.parent
+    while cur is not None:
+        if cur is anc:
+            return True
+        cur = cur.parent
+    return False
+
+
+def _raw_text(el: El) -> str:
+    """pre の中身を、改行と字下げを保ったまま取り出す。"""
+    return "".join(c if isinstance(c, str) else _raw_text(c) for c in el.children)
 
 
 def import_v1(text: str, data_dir: Path | None = None) -> tuple[dict, list[str]]:

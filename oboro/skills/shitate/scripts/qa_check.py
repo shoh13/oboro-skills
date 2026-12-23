@@ -621,7 +621,7 @@ def evaluate_violations(
         if run.get("printVisibleControls"):
             violations.append(f"[{tag}] 印刷時に非表示にすべき画面UIが残っています: {run.get('printVisibleControls')}")
         if run.get("nodeOversetCount", 0) > 0:
-            violations.append(f"[{tag}] テキストノードの枠溢れ（Overset）: {run.get('nodeOversetCount')}件 ({run.get('nodeOverset', [])[:3]})")
+            violations.append(f"[{tag}] ノードの枠溢れ（Overset）: {run.get('nodeOversetCount')}件 ({run.get('nodeOverset', [])[:3]})")
         if run.get("printHiddenSteps"):
             violations.append(f"[{tag}] 印刷時に表示されない Fragments ステップ: {run.get('printHiddenSteps')}")
         if run.get("connectorLabelIssues"):

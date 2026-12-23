@@ -165,6 +165,34 @@ def fit_scale(node: dict, master: dict, rect: Rect) -> tuple[float, bool]:
     return 1.0, node.get("autoFit") != "grow-box"
 
 
+def estimate_box_height(node: dict, master: dict, w: float) -> float | None:
+    """表と KPI カードの内容の高さを compile_deck.py の CSS に合わせて見積もる。それ以外は None。"""
+    def lines(text: object, width: float, size: float, weight: int = 400) -> int:
+        return len(wrap_text("" if text is None else str(text), max(width, size), size, weight))
+
+    if node.get("kind") == "table":
+        fs = typography(master, "body")["size"] - 2
+        cols = node.get("columns", [])
+        widths = [c.get("widthRatio", 1 / max(len(cols), 1)) * w - 24 for c in cols]
+        head = max((lines(c.get("label", c.get("key", "")), cw, fs * 0.85) for c, cw in zip(cols, widths)), default=1)
+        total = head * fs * 0.85 * 1.5 + 18 + 2
+        for row in node.get("rows", []):
+            total += max((lines(v, cw, fs) for v, cw in zip(row, widths)), default=1) * fs * 1.5 + 18 + 1
+        return total
+    if node.get("kind") == "kpi-card":
+        cap, body = typography(master, "caption"), typography(master, "body")
+        inner = w - 40
+        parts = [lines(node.get("label"), inner, cap["size"]) * cap["size"] * cap["leading"],
+                 lines(node.get("value"), inner, node.get("valueSize", 44), 700) * node.get("valueSize", 44) * 1.1]
+        if node.get("delta"):
+            parts.append(lines(node["delta"], inner, cap["size"]) * cap["size"] * cap["leading"])
+        if node.get("description"):
+            size = body["size"] * 0.9
+            parts.append(lines(node["description"], inner, size) * size * body["leading"])
+        return sum(parts) + 5.6 * (len(parts) - 1) + 36 + 3
+    return None
+
+
 # ---------------------------------------------------------------- Auto Layout
 
 def _content_size(node: dict, master: dict, w: float) -> float:

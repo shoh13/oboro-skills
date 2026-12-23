@@ -193,7 +193,7 @@ def token_css(value: str | None, fallback: str = "none") -> str:
 
 
 def style_attr(pairs: list[tuple[str, object]]) -> str:
-    return "; ".join(f"{k}: {v}" for k, v in pairs if v is not None)
+    return esc("; ".join(f"{k}: {v}" for k, v in pairs if v is not None))
 
 
 def load_theme_tokens(theme: str, data_dir: Path | None = None) -> dict[str, str]:
@@ -224,7 +224,7 @@ def runs_html(runs: list) -> str:
 
 def typo_vars(spec: dict, scale: float = 1.0) -> list[tuple[str, object]]:
     return [
-        ("--fs", num(spec["size"] * scale)), ("--lh", num(spec.get("leading", 1.6))), ("--fw", spec.get("weight", 400)),
+        ("--fs", num(spec["size"] * scale)), ("--lh", num(spec.get("leading", 1.6))), ("--fw", num(spec.get("weight", 400))),
         ("--ink", token_css(spec.get("ink"), "var(--ink-secondary)")), ("--ff", token_css(spec.get("font"), "var(--font-body)")),
         ("--tr", num(spec.get("tracking", 0)) if spec.get("tracking") else None),
     ]
@@ -294,7 +294,7 @@ def svg_text_block(node: dict, master: dict, rect: G.Rect, align: str = "center"
     for (text, spec), lh in zip(lines, heights):
         baseline = y + lh / 2 + spec["size"] * 0.36
         st = style_attr([
-            ("font-size", f"{num(spec['size'])}px"), ("font-weight", spec.get("weight", 400)),
+            ("font-size", f"{num(spec['size'])}px"), ("font-weight", num(spec.get("weight", 400))),
             ("fill", token_css(spec.get("ink"), "var(--ink-primary)")), ("font-family", token_css(spec.get("font"), "var(--font-body)")),
         ])
         spans.append(f'<tspan x="{num(x)}" y="{num(baseline)}" style="{st}">{esc(text)}</tspan>')
@@ -408,7 +408,7 @@ def node_open(ctx: SlideCtx, node: dict, rect: G.Rect, origin: tuple[float, floa
     ]
     cls = ["node", f"node-{node['kind']}", *extra_cls, *step_cls]
     if node.get("role"):
-        cls.append(f"role-{node['role']}")
+        cls.append(f"role-{esc(node['role'])}")
     if node.get("align") in ("center", "right"):
         cls.append(f"align-{node['align']}")
     attrs = f' data-node-id="{esc(node["id"])}" data-node-kind="{node["kind"]}"'
@@ -445,6 +445,9 @@ def render_node(ctx: SlideCtx, node: dict, origin: tuple[float, float], order: i
     kind = node["kind"]
     rect = ctx.rects[node["id"]]
     ctx.geometry[node["id"]] = rect.as_dict()
+    content_h = G.estimate_box_height(node, ctx.master, rect.w)
+    if content_h is not None and content_h > rect.h + 2:
+        ctx.warnings.append(f"{ctx.slide['slideId']}/{node['id']}: {kind} content may overflow its box ({num(content_h)}px > {num(rect.h)}px)")
     if kind == "text":
         scale, overset = G.fit_scale(node, ctx.master, rect)
         if scale != 1.0:
@@ -497,7 +500,7 @@ def render_node(ctx: SlideCtx, node: dict, origin: tuple[float, float], order: i
         return node_open(ctx, node, rect, origin, [], [("--fs", num(spec["size"] - 2))], order) + table + "</div>"
     if kind == "image":
         asset = ctx.ir["assets"][node["mediaId"]]
-        return node_open(ctx, node, rect, origin, [], [], order) + f'<img src="{esc(asset["dataUri"])}" alt="{esc(node.get("alt", ""))}" width="{asset.get("width", "")}" height="{asset.get("height", "")}"></div>'
+        return node_open(ctx, node, rect, origin, [], [], order) + f'<img src="{esc(asset["dataUri"])}" alt="{esc(node.get("alt", ""))}" width="{esc(asset.get("width", ""))}" height="{esc(asset.get("height", ""))}"></div>'
     if kind == "group":
         mode = node.get("layoutMode", "free")
         children = sorted((c for c in node.get("nodes", []) if c.get("visible", True) is not False), key=lambda c: c.get("zIndex", 1))
@@ -579,7 +582,7 @@ def chrome_html(ctx: SlideCtx) -> str:
             spec = G.typography(ctx.master, ch.get("role", "caption"))
             align = ch.get("align", "left")
             out.append(
-                f'<div class="chrome{" align-" + align if align != "left" else ""}" data-chrome-id="{esc(cid)}" style="{style_attr(vars_)}">'
+                f'<div class="chrome{" align-" + esc(align) if align != "left" else ""}" data-chrome-id="{esc(cid)}" style="{style_attr(vars_)}">'
                 f'<p class="chrome-text b" style="{style_attr(typo_vars(spec))}">{esc(text)}</p></div>'
             )
     return "".join(out)

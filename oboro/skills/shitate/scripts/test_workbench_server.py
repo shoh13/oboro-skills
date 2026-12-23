@@ -166,6 +166,28 @@ class ServerSecurityTest(_Tmp):
             self.assertEqual(status, 400)
 
 
+    def test_rejected_post_body_is_not_parsed_as_a_second_request(self) -> None:
+        """403 で本文を読まずに返しても、本文に仕込んだリクエストは同じ接続で実行されない。"""
+        import socket
+
+        lesson = json.dumps({"playbook": "visual-explainer", "theme": "editorial-quiet", "trigger": "t", "before": "b",
+                             "after": "a", "rule": "仕込まれた教訓"}).encode()
+        with _ServerFixture(self.doc, data_dir=self.data_dir) as srv:
+            host = f"127.0.0.1:{srv.port}"
+            inner = (f"POST /api/lesson HTTP/1.1\r\nHost: {host}\r\nContent-Type: application/json\r\n"
+                     f"Content-Length: {len(lesson)}\r\n\r\n").encode() + lesson
+            outer = (f"POST /api/lesson HTTP/1.1\r\nHost: {host}\r\nOrigin: http://127.0.0.1:1\r\nContent-Type: text/plain\r\n"
+                     f"Content-Length: {len(inner)}\r\nConnection: keep-alive\r\n\r\n").encode() + inner
+            with socket.create_connection(("127.0.0.1", srv.port), timeout=5) as sock:
+                sock.sendall(outer)
+                received = b""
+                while chunk := sock.recv(65536):
+                    received += chunk
+            self.assertIn(b" 403 ", received.split(b"\r\n", 1)[0])
+            self.assertEqual(received.count(b"HTTP/1."), 1, received)
+            self.assertFalse((self.data_dir / "lessons.jsonl").exists())
+
+
 class DocumentModeTest(_Tmp):
     def test_meta_preview_and_token_save_with_optimistic_lock(self) -> None:
         with _ServerFixture(self.doc) as srv:
@@ -362,6 +384,90 @@ class SidecarPlaywrightTest(_Tmp):
 
     def _wait_preview(self, page) -> None:
         page.wait_for_timeout(450)
+
+    def _drag(self, page, node_id: str, dx: float, dy: float = 0) -> None:
+        x, y = self._point(page, node_id)
+        scale = page.evaluate("window.__sidecar.state.view.scale")
+        page.mouse.move(x, y)
+        page.mouse.down()
+        page.mouse.move(x + dx * scale, y + dy * scale, steps=8)
+        page.mouse.up()
+
+    def test_in_progress_edits_survive_switch_save_and_external_change(self) -> None:
+        """ノートの未確定入力・保存の通信中の編集・テキスト編集中の外部更新で、入力が失われないことを確かめる。"""
+        from playwright.sync_api import sync_playwright
+
+        import compile_deck
+
+        file_ir = lambda: S.extract_ir(self.deck.read_text(encoding="utf-8"))  # noqa: E731
+        file_node = lambda sid, nid: next(n for n, _ in S.iter_nodes(next(s for s in file_ir()["slides"] if s["slideId"] == sid)["nodes"]) if n["id"] == nid)  # noqa: E731
+        with _ServerFixture(self.deck, data_dir=self.data_dir) as srv, sync_playwright() as p:
+            browser = p.chromium.launch()
+            page = browser.new_page(viewport={"width": 1600, "height": 1000}, bypass_csp=True)
+            errors: list[str] = []
+            page.on("pageerror", lambda e: errors.append(str(e)))
+            page.goto(srv.base_url + "/")
+            page.wait_for_function("document.body.dataset.mode === 'deck' && Object.keys(window.__sidecar.geo()).length > 0")
+            # 指摘 2: ノートを入力した直後に別のスライドへ切り替えても、入力したスライドに書かれる
+            page.click('.sorter-list li[data-slide="sl_02"] .thumb')
+            page.fill("#notes", "ノートA")
+            page.click('.sorter-list li[data-slide="sl_03"] .thumb')
+            notes = "slides => slides.find(s => s.slideId === '{}').speakerNotes.markdown"
+            self.assertEqual(page.evaluate(f"({notes.format('sl_02')})(window.__sidecar.ir().slides)"), "ノートA")
+            # 入力直後に保存しても書き込まれる
+            page.wait_for_function("window.__sidecar.state.slideId === 'sl_03' && window.__sidecar.geo().nd_box_redis")
+            self._wait_preview(page)
+            page.fill("#notes", "ノートB")
+            page.click("#save-btn")
+            page.wait_for_function("document.querySelector('#dirty-chip').hidden")
+            self.assertEqual(next(s for s in file_ir()["slides"] if s["slideId"] == "sl_03")["speakerNotes"]["markdown"], "ノートB")
+            # 指摘 3: 保存の通信中に動かしたノードは未保存のまま残る
+            page.evaluate("""() => { const of = window.fetch; window.fetch = async (u, o) => {
+                if (String(u).includes('/api/save')) await new Promise(r => setTimeout(r, 800)); return of(u, o); }; }""")
+            self._drag(page, "nd_box_redis", 60)
+            self._wait_preview(page)
+            page.click("#save-btn")
+            self._drag(page, "nd_box_db", 0, -30)
+            page.wait_for_timeout(1300)
+            self.assertNotEqual(file_node("sl_03", "nd_box_redis")["transform"]["x"], 40)
+            self.assertEqual(file_node("sl_03", "nd_box_db")["transform"]["y"], self._node(page, "nd_box_db")["transform"]["y"] + 30)
+            self.assertTrue(page.locator("#dirty-chip").is_visible(), "通信中の編集は未保存として残る")
+            page.click("#save-btn")
+            page.wait_for_function("document.querySelector('#dirty-chip').hidden", timeout=5000)
+            self.assertEqual(file_node("sl_03", "nd_box_db")["transform"]["y"], self._node(page, "nd_box_db")["transform"]["y"])
+            # 指摘 15: Auto Layout の枠に 1 つだけのノードを動かすと、枠から外れて実際に動く
+            before = page.evaluate("window.__sidecar.geo().nd_bullets03.x")
+            self._drag(page, "nd_bullets03", -40)
+            self._wait_preview(page)
+            self.assertNotIn("slotId", self._node(page, "nd_bullets03"))
+            self.assertAlmostEqual(page.evaluate("window.__sidecar.geo().nd_bullets03.x"), before - 40, delta=2)
+            # 指摘 14: 一覧の余白へ落とすと末尾へ移る
+            page.evaluate("""() => { const list = document.querySelector('#sorter-list'); const src = list.querySelector('li[data-slide="sl_01"]');
+                const dt = new DataTransfer(); src.dispatchEvent(new DragEvent('dragstart', { bubbles: true, dataTransfer: dt }));
+                const r = list.getBoundingClientRect(); const at = { bubbles: true, cancelable: true, dataTransfer: dt, clientX: r.left + 20, clientY: r.bottom - 4 };
+                list.dispatchEvent(new DragEvent('dragover', at)); list.dispatchEvent(new DragEvent('drop', at)); }""")
+            self.assertEqual(page.evaluate("window.__sidecar.ir().slides.at(-1).slideId"), "sl_01")
+            page.click("#save-btn")
+            page.wait_for_function("document.querySelector('#dirty-chip').hidden", timeout=5000)
+            # 指摘 4: テキスト編集中に届いた外部更新で読み直さず、保存時に 3-Way マージへ回す
+            page.click('.sorter-list li[data-slide="sl_03"] .thumb')
+            page.wait_for_function("window.__sidecar.state.slideId === 'sl_03' && window.__sidecar.geo().nd_title03")
+            self._wait_preview(page)
+            tx_, ty_ = self._point(page, "nd_title03")
+            page.mouse.dblclick(tx_, ty_)
+            portal = page.locator("textarea.portal")
+            portal.fill("Sidecar で直したタイトル")
+            remote = file_ir()
+            next(n for n in next(s for s in remote["slides"] if s["slideId"] == "sl_03")["nodes"] if n["id"] == "nd_title03")["blocks"][0]["runs"][0]["text"] = "AI が直したタイトル"
+            compile_deck.compile_to_file(remote, self.deck, data_dir=self.data_dir)
+            page.wait_for_function("window.__sidecar.state.external === true", timeout=5000)
+            self.assertTrue(portal.is_visible(), "編集中のテキストは読み直しで消えない")
+            portal.press("ControlOrMeta+Enter")
+            page.click("#save-btn")
+            page.wait_for_function("document.querySelector('#conflict-dialog').open", timeout=5000)
+            self.assertIn("AI が直したタイトル", page.locator("#conflict-list").inner_text())
+            self.assertEqual(errors, [])
+            browser.close()
 
     def test_deck_authoring_round_trip(self) -> None:
         from playwright.sync_api import sync_playwright

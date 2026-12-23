@@ -34,6 +34,7 @@ NODE_KINDS = ("text", "shape", "diagram-frame", "group", "table", "chart", "kpi-
 GEOMETRIES = ("rect", "roundRect", "ellipse", "diamond", "pill")
 AUTO_FIT = ("warn", "shrink-text", "grow-box")
 LAYOUT_MODES = ("free", "stack-v", "stack-h", "grid")
+ALIGN_VALUES = ("left", "center", "right", "start", "end", "stretch")
 SIZING = ("fixed", "hug", "fill")
 CHART_TYPES = ("bar", "bar-horizontal", "stacked-bar", "line", "area", "scatter", "waterfall")
 ROUTINGS = ("orthogonal", "straight", "elbow")
@@ -45,6 +46,11 @@ BLOCK_TYPES = ("p", "h", "bulletList", "numberList")
 COLOR_FIELDS = frozenset({"fill", "stroke", "ink", "background", "emphasisToken"})
 # 生の hex を許す場所（:root へ出力するトークン値と、埋め込み画像の本体）
 HEX_ALLOWED_PREFIXES = (("meta", "tokenOverrides"), ("assets",))
+# 文章として描画され CSS に入らない値。"修正 (#128)" のような番号を色と誤判定しないよう hex 検査から外す
+PROSE_KEYS = frozenset({
+    "text", "markdown", "label", "title", "description", "footerText", "delta", "value", "unit", "name", "author",
+    "category", "ledgerFallback", "rows", "header", "columns", "caption", "alt", "labels", "series",
+})
 
 # 配列の要素を識別するキー。Step のパスと 3-Way マージはこの順で ID を探す
 ID_KEYS = ("slideId", "masterId", "layoutId", "id", "chromeId", "slotId", "itemId")
@@ -87,7 +93,8 @@ def ir_sha256(ir: Any) -> str:
 
 def escape_script_json(text: str) -> str:
     """<script type=application/json> の中で HTML 構文を壊さないようにする。"""
-    return text.replace("</", "<\\/").replace("\u2028", "\\u2028").replace("\u2029", "\\u2029")
+    # "<" をすべて逃がす。"<!--" や "<script" が script 要素の終端判定を変えるため（JSON の値は変わらない）
+    return text.replace("<", "\\u003c").replace("\u2028", "\\u2028").replace("\u2029", "\\u2029")
 
 
 def script_json(element_id: str, payload: Any) -> str:
@@ -341,14 +348,24 @@ def _scan_strings(obj: Any, path: tuple, errors: list[str]) -> None:
         return
     if isinstance(obj, dict):
         for k, v in obj.items():
+            where = "/".join(map(str, path + (k,)))
             if isinstance(k, str) and k in COLOR_FIELDS:
-                _check_color(v, "/".join(map(str, path + (k,))), errors)
+                _check_color(v, where, errors)
+            # クラス名・属性値・CSS に入る値は、許可した語か数値だけを通す
+            if k in ("role", "styleRole") and not (isinstance(v, str) and ID_RE.match(v)):
+                errors.append(f"{where}: must be an identifier")
+            elif k == "align" and v not in ALIGN_VALUES:
+                errors.append(f"{where}: must be one of {ALIGN_VALUES}")
+            elif k == "weight" and not (_is_num(v) and 100 <= v <= 1000):
+                errors.append(f"{where}: must be a number within 100..1000")
             _scan_strings(v, path + (k,), errors)
     elif isinstance(obj, list):
         for i, v in enumerate(obj):
             _scan_strings(v, path + (i,), errors)
     elif isinstance(obj, str):
-        # 本文の "PR #128" は通し、値そのものが色の hex か、CSS 宣言に hex を書いたものだけを拒否する
+        # 値そのものが色の hex か、CSS 宣言に hex を書いたものだけを拒否する
+        if any(k in PROSE_KEYS for k in path if isinstance(k, str)):
+            return
         m = RAW_HEX_VALUE_RE.search(obj)
         if m:
             errors.append(f"{'/'.join(map(str, path))}: raw hex color {m.group(1)!r} is not allowed (use token:--*)")
@@ -587,6 +604,9 @@ def validate(ir: Any) -> list[str]:
             errors.append(f"assets.{aid}.dataUri: must be a data: URI (external URLs are not allowed)")
         if not re.fullmatch(r"image/(png|jpeg|gif|webp|svg\+xml)", str(asset.get("mime", ""))):
             errors.append(f"assets.{aid}.mime: unsupported mime")
+        for dim in ("width", "height"):
+            if dim in asset and not (_is_num(asset[dim]) and asset[dim] > 0):
+                errors.append(f"assets.{aid}.{dim}: must be a positive number")
 
     masters = ir.get("masters")
     if not isinstance(masters, list) or not masters:

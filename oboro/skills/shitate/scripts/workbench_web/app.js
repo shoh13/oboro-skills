@@ -56,6 +56,7 @@
 
   /** Transaction を 1 つ適用する。失敗したら何も変えずに理由を出す。 */
   function tx(spec) {
+    if (spec.intentTag !== 'notes.edit') flushNotes();
     if (!spec.steps || !spec.steps.length) return null;
     try {
       const t = SM.commit(st.doc, { selectionBefore: st.sel.slice(), selectionAfter: spec.selectionAfter || st.sel.slice(), ...spec });
@@ -447,7 +448,14 @@
         const target = container.indexOf(others[index]) >= 0 ? container.indexOf(others[index]) - (container.indexOf(others[index]) > container.findIndex(n => n.id === ids[0]) ? 1 : 0) : container.length - 1;
         tx({ intentTag: 'node.geometry', summary: '並び順を変更', steps: [{ op: 'move', path: stack.path.concat([ids[0]]), index: Math.max(0, target) }] });
       } else {
-        tx({ intentTag: 'node.geometry', summary: `${ids.length} 個を移動`, steps: dragSteps(d) });
+        // Auto Layout のスロットに残したままだと座標が効かないため、枠から外して自由配置にする
+        const detach = ids.filter(id => {
+          const i = nodeInfo(id);
+          const ph = !i.parent && i.node.slotId && layoutOf(slide()).placeholders.find(p => p.slotId === i.node.slotId);
+          return ph && ph.autoLayout;
+        });
+        const steps = detach.map(id => ({ op: 'unset', path: nodeInfo(id).path.concat(['slotId']) })).concat(dragSteps(d));
+        tx({ intentTag: 'node.geometry', summary: detach.length ? `${ids.length} 個を移動（Auto Layout の枠から外す）` : `${ids.length} 個を移動`, steps });
       }
     } else if (d.mode === 'resize' || d.mode === 'rotate') {
       tx({ intentTag: 'node.geometry', summary: d.mode === 'resize' ? 'サイズを変更' : '回転', steps: dragSteps(d) });
@@ -636,8 +644,8 @@
   }
 
   // ------------------------------------------------------------ 履歴・保存・競合
-  function undo() { const t = SM.undo(st.doc); if (t) { st.sel = t.selectionBefore.slice(); changed(true); toast(`元に戻しました: ${t.summary}`); } }
-  function redo() { const t = SM.redo(st.doc); if (t) { st.sel = t.selectionAfter.slice(); changed(true); toast(`やり直しました: ${t.summary}`); } }
+  function undo() { flushNotes(); const t = SM.undo(st.doc); if (t) { st.sel = t.selectionBefore.slice(); changed(true); toast(`元に戻しました: ${t.summary}`); } }
+  function redo() { flushNotes(); const t = SM.redo(st.doc); if (t) { st.sel = t.selectionAfter.slice(); changed(true); toast(`やり直しました: ${t.summary}`); } }
   function applyRemote(merged, summary) {
     const steps = [];
     for (const k of new Set(Object.keys(ir()).concat(Object.keys(merged)))) {
@@ -648,13 +656,20 @@
   }
   async function save() {
     if (st.mode === 'document') return saveDocument();
-    if (!st.dirtyCache) { toast('保存する変更はありません'); return true; }
-    const r = await api('/api/save', { baseFileHash: st.baseHash, baseIr: st.baseIr, deckIr: ir() });
+    flushNotes();
+    if (!st.dirtyCache) {
+      if (st.external) { await load(true); toast('外部の更新を読み込みました'); return true; }
+      toast('保存する変更はありません'); return true;
+    }
+    // 通信中の編集を「保存済み」にしないよう、送った内容と送った時点の履歴を基準にする
+    const sent = SM.clone(ir());
+    const sentTx = st.doc.undo.slice();
+    const r = await api('/api/save', { baseFileHash: st.baseHash, baseIr: st.baseIr, deckIr: sent });
     if (r.status === 409) { handleConflict(r.data); return false; }
     if (!r.ok) { banner(`保存できません: ${(r.data.errors || [r.data.error]).slice(0, 3).join(' / ')}`, null, 'error'); return false; }
-    st.baseIr = SM.clone(ir());
+    st.baseIr = sent;
     st.baseHash = r.data.fileHash;
-    for (const t of st.doc.undo) if (!st.savedTxIds.has(t.txId)) { st.savedTxIds.add(t.txId); st.saved.push(SM.exportTx(t)); }
+    for (const t of sentTx) if (!st.savedTxIds.has(t.txId)) { st.savedTxIds.add(t.txId); st.saved.push(SM.exportTx(t)); }
     st.external = false;
     banner(r.data.warnings && r.data.warnings.length ? `保存しました（警告 ${r.data.warnings.length} 件: ${r.data.warnings[0]}）` : '');
     updateDirty();
@@ -700,7 +715,9 @@
     es.addEventListener('external-change', async e => {
       const d = JSON.parse(e.data);
       if (d.fileHash === st.baseHash) return;
-      if (!st.dirtyCache) { await load(true); toast('外部の更新を読み込みました'); return; }
+      // 編集の途中（テキスト編集・ノート入力・ドラッグ）は読み直すと入力が失われるため、未保存と同じく保存時の 3-Way マージに回す
+      const busy = $('.portal') || notesTimer || document.activeElement === $('#notes') || drag;
+      if (!st.dirtyCache && !busy) { await load(true); toast('外部の更新を読み込みました'); return; }
       st.external = true;
       banner('ファイルが外部（AI など）で更新されました。保存すると 3-Way マージします。', { label: '今すぐ統合', run: save });
     });
@@ -813,6 +830,7 @@
     }
   }
   function selectSlide(id) {
+    flushNotes();
     st.slideId = id; st.sel = []; st.selCn = null; st.step = null;
     requestPreview(); renderSorter(); renderInspector(); renderDock();
   }
@@ -820,16 +838,21 @@
   function onSorterDrag(ev) {
     const li = ev.target.closest && ev.target.closest('li[data-slide]');
     if (ev.type === 'dragstart' && li) { dragSlide = li.dataset.slide; ev.dataTransfer.effectAllowed = 'move'; ev.dataTransfer.setData('text/plain', dragSlide); }
-    if (ev.type === 'dragover' && dragSlide) { ev.preventDefault(); $$('.sorter-list li').forEach(x => x.classList.toggle('drop-before', x === li)); }
+    // 項目の下半分に落とすとその後ろ、一覧の余白に落とすと末尾へ入れる
+    const after = !li || (ev.clientY > li.getBoundingClientRect().top + li.getBoundingClientRect().height / 2);
+    if (ev.type === 'dragover' && dragSlide) {
+      ev.preventDefault();
+      $$('.sorter-list li').forEach(x => { x.classList.toggle('drop-before', x === li && !after); x.classList.toggle('drop-after', x === li && after); });
+    }
     if (ev.type === 'drop' && dragSlide) {
       ev.preventDefault();
       const ids = ir().slides.map(s => s.slideId);
       const from = ids.indexOf(dragSlide);
-      let to = li ? ids.indexOf(li.dataset.slide) : ids.length - 1;
-      if (to > from) to -= 1;
+      const pos = li ? ids.indexOf(li.dataset.slide) + (after ? 1 : 0) : ids.length;
+      const to = pos > from ? pos - 1 : pos;
       if (to !== from) tx({ intentTag: 'slide.structure', summary: 'スライドを並べ替え', steps: [{ op: 'move', path: ['slides', dragSlide], index: to }], structural: true });
     }
-    if (ev.type === 'dragend' || ev.type === 'drop') { dragSlide = null; $$('.sorter-list li').forEach(x => x.classList.remove('drop-before')); }
+    if (ev.type === 'dragend' || ev.type === 'drop') { dragSlide = null; $$('.sorter-list li').forEach(x => x.classList.remove('drop-before', 'drop-after')); }
   }
 
   // ------------------------------------------------------------ インスペクタ
@@ -1107,7 +1130,7 @@
     const t = ev.target.closest('button');
     if (!t) return;
     if (t.dataset.layout) {
-      if (t.dataset.layout !== slide().layoutId) tx({ intentTag: 'layout.switch', summary: `レイアウトを ${t.dataset.layout} に切替`, steps: SM.switchLayoutSteps(ir(), st.slideId, t.dataset.layout), structural: true });
+      if (t.dataset.layout !== slide().layoutId) tx({ intentTag: 'layout.switch', summary: `レイアウトを ${t.dataset.layout} に切替`, steps: SM.switchLayoutSteps(ir(), st.slideId, t.dataset.layout, st.geo), structural: true });
     } else if (t.dataset.preset) applyPreset(t.dataset.preset);
     else if (t.dataset.gridOp) gridOp(t.dataset.gridOp);
     else if (t.dataset.unoverride) {
@@ -1168,16 +1191,25 @@
     }
     if (ev.type === 'dragend' || ev.type === 'drop') dragFrag = null;
   }
-  let notesTimer;
+  let notesTimer = null;
+  let notesSlide = null;
   function onNotes() {
+    if (!notesTimer) notesSlide = st.slideId; // 書き込み先は入力を始めた時点のスライド
     clearTimeout(notesTimer);
-    notesTimer = setTimeout(() => {
-      const cur = slide().speakerNotes || {};
-      const next = { markdown: $('#notes').value, estimatedSeconds: Number($('#notes-seconds').value || 0) };
-      if (cur.markdown !== next.markdown || cur.estimatedSeconds !== next.estimatedSeconds) {
-        tx({ intentTag: 'notes.edit', summary: '発表者ノートを編集', steps: [{ op: 'set', path: ['slides', st.slideId, 'speakerNotes'], value: next }], coalesceKey: `notes:${st.slideId}` });
-      }
-    }, 350);
+    notesTimer = setTimeout(flushNotes, 350);
+  }
+  /** 未確定のノート入力を確定する。スライド切替・保存・Undo・ほかの編集の前に呼ぶ。 */
+  function flushNotes() {
+    if (!notesTimer) return;
+    clearTimeout(notesTimer);
+    notesTimer = null;
+    const s = SM.slideById(ir(), notesSlide);
+    if (!s) return;
+    const cur = s.speakerNotes || {};
+    const next = { markdown: $('#notes').value, estimatedSeconds: Number($('#notes-seconds').value || 0) };
+    if (cur.markdown !== next.markdown || cur.estimatedSeconds !== next.estimatedSeconds) {
+      tx({ intentTag: 'notes.edit', summary: '発表者ノートを編集', steps: [{ op: 'set', path: ['slides', notesSlide, 'speakerNotes'], value: next }], coalesceKey: `notes:${notesSlide}` });
+    }
   }
 
   // ------------------------------------------------------------ 文書モード

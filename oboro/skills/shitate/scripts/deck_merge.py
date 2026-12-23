@@ -154,6 +154,11 @@ def _fresh_ids(entity: dict, taken: set[str]) -> dict:
     for node, _ in S.iter_nodes(clone.get("nodes", []) if "slideId" in clone else [clone]):
         remap[node["id"]] = fresh(node["id"])
         node["id"] = remap[node["id"]]
+        for block in node.get("blocks", []) or []:
+            for item in block.get("items", []) or [] if isinstance(block, dict) else []:
+                old = item["itemId"]
+                item["itemId"] = fresh(old)
+                remap[f"item:{old}"] = f"item:{item['itemId']}"
     if "slideId" in clone:
         clone["slideId"] = fresh(clone["slideId"])
         sec = clone.get("sectionId", "sec-x")
@@ -173,7 +178,10 @@ def _fresh_ids(entity: dict, taken: set[str]) -> dict:
             cn[end]["nodeId"] = remap.get(cn[end]["nodeId"], cn[end]["nodeId"])
     if "slideId" in clone:
         clone["fragments"] = [
-            {**f, "targets": [{**t, "nodeId": remap.get(t["nodeId"], t["nodeId"])} for t in f.get("targets", [])]}
+            {**f, "targets": [
+                {**t, "nodeId": remap.get(t["nodeId"], t["nodeId"]), **({"subTarget": remap.get(t["subTarget"], t["subTarget"])} if "subTarget" in t else {})}
+                for t in f.get("targets", [])
+            ]}
             for f in clone.get("fragments", []) or []
         ]
     return clone
@@ -185,6 +193,7 @@ def _all_ids(ir: dict) -> set[str]:
         ids.update((s.get("slideId", ""), s.get("sectionId", "")))
         for n, _ in S.iter_nodes(s.get("nodes", [])):
             ids.add(n["id"])
+            ids.update(it.get("itemId", "") for b in n.get("blocks", []) or [] for it in b.get("items", []) or [])
             ids.update(c.get("id", "") for c in n.get("connectors", []) or [])
         ids.update(c.get("id", "") for c in s.get("connectors", []) or [])
     return ids

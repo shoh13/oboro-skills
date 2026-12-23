@@ -79,7 +79,7 @@ HTML や CSS を書き始める前に、作業メモとして次の 4 点を確�
    ```
    `--driver` は環境に応じて `playwright` / `orca` / `static` へ明示切替できる。Playwright ドライバはデスクトップ（`1280px`）、タブレット（`768px`）、スマホ（`390px`・`375px`）の各画面幅に加え、`@media print` エミュレーション（A4 縦または A4 横の印刷領域幅）と実 A4 PDF レンダリング（用紙サイズ・向き・スライド枚数一致）まで自動検証する。生成 PDF を保存したいときは `--pdf <dir>`、画面ごとのスクリーンショットを保存したいときは `--screenshot <dir>` を付ける。Playwright 未導入の環境で Chromium 実測する場合は、`uv run --with playwright python3 "${CLAUDE_SKILL_DIR}/scripts/qa_check.py" <html-path> --driver playwright` を実行する（初回のみ `uv run --with playwright playwright install chromium-headless-shell` が必要）。
 2. 計測結果（終了コード・JSON 出力）を確認する。
-   - `html-deck` v2.0 では、上記に加えて `#deck-ir` のスキーマ検証、`irSha256` の一致、編集用属性（`data-wb-*`・`contenteditable`・`#__wb_*`）の残留ゼロ、テキストノード単位の Overset ゼロ、印刷時の全 Fragments 表示、PDF ページ数と `hidden: false` のスライド数の一致が検査される。
+   - `html-deck` v2.0 では、上記に加えて `#deck-ir` のスキーマ検証、`irSha256` の一致、編集用属性（`data-wb-*`・`contenteditable`・`#__wb_*`）の残留ゼロ、テキスト・表・KPI カード単位の Overset ゼロ、印刷時の全 Fragments 表示、PDF ページ数と `hidden: false` のスライド数の一致が検査される。
    - 終了コード `0`（`verdict: "PASS"`）：Playwright によりすべての不変条件（デスクトップ・タブレット・スマホ幅および A4 印刷幅での横はみ出し・要素見切れ・テキスト重なりゼロ、極小文字ゼロ、コントラスト比 4.5:1 以上、外部 URL ゼロ、SVG テキスト重複・枠外・親 `<rect>` 接触ゼロ、`viewport` メタタグ、`@page` A4 向き整合、実 PDF 寸法・枚数整合、Sidecar 契約、CSS/SVG ハードコード色ゼロ）を通過した。
    - 終了コード `1`（`verdict: "FAIL"`）：違反項目を修正するため Stage 2 へ戻り、再計測する（最大 2 周）。修正できない違反が残る場合は完了扱いにせず、未解決項目を報告して止める。
    - 終了コード `2`（`verdict: "PARTIAL_BROWSER_ONLY"` または `"UNVERIFIED_STATIC_ONLY"`）：`orca` による現在ビューポートのみの実測（スマホ幅・A4 印刷・実 PDF 未計測）、または静的検査だけを通過した状態である。**未計測の検証範囲を出力報告へ明記し、完全 PASS 扱いにはしない。**
@@ -119,4 +119,4 @@ python3 "${CLAUDE_SKILL_DIR}/scripts/workbench.py" <html-path> --qa-driver auto
 - 使用したプレイブックとテーマ名
 - 適用した過去教訓の件数（該当があれば要約）
 - Stage 3 批評での主な修正点（あれば）
-- Stage 4 `qa_check.py` の使用ドライバ、判定（`PASS` / `PARTIAL_BROWSER_ONLY` / `UNVERIFIED_STATIC_ONLY`）、主要実測値（デスクトップ・スマホ幅・A4 印刷幅のはみ出し、コントラスト比、SVG 問題件数、A4 PDF ページ数と向き。`html-deck` ではテキストノードの Overset 件数と `irSha256` の一致）
+- Stage 4 `qa_check.py` の使用ドライバ、判定（`PASS` / `PARTIAL_BROWSER_ONLY` / `UNVERIFIED_STATIC_ONLY`）、主要実測値（デスクトップ・スマホ幅・A4 印刷幅のはみ出し、コントラスト比、SVG 問題件数、A4 PDF ページ数と向き。`html-deck` ではテキスト・表・KPI カードの Overset 件数と `irSha256` の一致）

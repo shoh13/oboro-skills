@@ -57,14 +57,28 @@ assert.throws(() => SM.applyOps(SM.clone(sample), [{ op: 'set', path: ['meta', '
   assert.equal(s.layoutId, 'ly_visual_split');
   assert.equal(slot('nd_title06'), 'title');
   assert.equal(slot('nd_prim06'), 'body', '受け皿のある本文は body へ');
-  assert.equal(slot('nd_sec06'), null, '受け皿がないノードは消さずに独立ノードとして残す');
-  assert.deepEqual(s.nodes.find(n => n.id === 'nd_sec06').transform, SM.slideById(sample, 'sl_06').nodes.find(n => n.id === 'nd_sec06').transform);
+  assert.equal(slot('nd_sec06'), 'body', 'Auto Layout の body には 2 つ目の本文も入る');
   out.irs.layoutSwitched = SM.clone(doc.ir);
   SM.undo(doc);
   assert.deepEqual(doc.ir, sample);
   const d2 = SM.newDoc(sample);
   SM.commit(d2, { steps: SM.switchLayoutSteps(d2.ir, 'sl_03', 'ly_two_column') });
   out.irs.layoutSwitched2 = d2.ir;
+  // Auto Layout の受け皿には複数のノードが入る（KPI 3 枚 → evidence）
+  const d3 = SM.newDoc(sample);
+  SM.commit(d3, { steps: SM.switchLayoutSteps(d3.ir, 'sl_02', 'ly_statement') });
+  const s3 = SM.slideById(d3.ir, 'sl_02');
+  assert.deepEqual(s3.nodes.filter(n => n.kind === 'kpi-card').map(n => n.slotId), ['evidence', 'evidence', 'evidence']);
+  out.irs.layoutSwitchedKpi = d3.ir;
+  // 受け皿がないノードは、渡した表示位置（解決済みの矩形）に残す
+  const d4 = SM.newDoc(sample);
+  const seen = { nd_kpi_edge: { x: 460, y: 160, w: 360, h: 280 } };
+  SM.commit(d4, { steps: SM.switchLayoutSteps(d4.ir, 'sl_02', 'ly_cover', seen) });
+  const edge = SM.slideById(d4.ir, 'sl_02').nodes.find(n => n.id === 'nd_kpi_edge');
+  assert.equal(edge.slotId, null, '受け皿がないノードは消さずに独立ノードとして残す');
+  assert.deepEqual(edge.transform, { x: 460, y: 160, w: 360, h: 280, rotationDeg: 0 });
+  const p95 = SM.slideById(d4.ir, 'sl_02').nodes.find(n => n.id === 'nd_kpi_p95');
+  assert.deepEqual(p95.transform, SM.slideById(sample, 'sl_02').nodes.find(n => n.id === 'nd_kpi_p95').transform, 'geo がなければ transform のまま');
 }
 
 // 4) 整列・均等配置・スマートガイド・座標変換
@@ -119,7 +133,10 @@ assert.throws(() => SM.applyOps(SM.clone(sample), [{ op: 'set', path: ['meta', '
   assert.deepEqual(g.transform, { x: 56, y: 150, w: 770, h: 290, rotationDeg: 0 });
   assert.deepEqual(g.nodes[1].transform, { x: 397, y: 0, w: 373, h: 290, rotationDeg: 0 });
   out.irs.grouped = SM.clone(doc.ir);
+  SM.commit(doc, { steps: [{ op: 'set', path: ['slides', 'sl_02', 'fragments'], value: [{ step: 1, trigger: 'click', targets: [{ nodeId: 'nd_group1', effect: 'appear' }] }] }] });
   SM.commit(doc, { steps: SM.ungroupSteps(doc.ir, 'sl_02', 'nd_group1') });
+  assert.deepEqual(SM.slideById(doc.ir, 'sl_02').fragments[0].targets.map(t => t.nodeId), ['nd_kpi_p95', 'nd_kpi_edge'], 'グループを指すステップは子ノードへ置き換わる');
+  out.irs.ungroupedWithFragments = SM.clone(doc.ir);
   const kp = SM.slideById(doc.ir, 'sl_02').nodes.find(n => n.id === 'nd_kpi_edge');
   assert.deepEqual(kp.transform, { x: 453, y: 150, w: 373, h: 290, rotationDeg: 0 });
   const s2 = SM.slideById(doc.ir, 'sl_02');

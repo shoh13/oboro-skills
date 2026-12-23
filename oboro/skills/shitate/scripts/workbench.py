@@ -235,7 +235,6 @@ class _WorkbenchHTTPServer(ThreadingHTTPServer):
 
 class _WorkbenchHandler(BaseHTTPRequestHandler):
     server: _WorkbenchHTTPServer
-    protocol_version = "HTTP/1.1"
 
     def log_message(self, format: str, *args) -> None:
         return
