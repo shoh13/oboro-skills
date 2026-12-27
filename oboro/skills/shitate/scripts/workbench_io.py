@@ -20,23 +20,6 @@ HTML_RAW_SKIP_RE = re.compile(
     r"<!--.*?-->|<script\b[^>]*>.*?</script>|<style\b[^>]*>.*?</style>",
     re.I | re.S,
 )
-EPHEMERAL_WB_BLOCK_RE = re.compile(
-    r"<style\b[^>]*\bid\s*=\s*[\"']__wb_ephemeral[\"'][^>]*>.*?</style>"
-    r"|<script\b[^>]*\bid\s*=\s*[\"']__wb_[^\"']*[\"'][^>]*>.*?</script>",
-    re.I | re.S,
-)
-TAG_TOKEN_RE = re.compile(
-    r"(<!--.*?-->)"
-    r"|(<script\b[^>]*>.*?</script>)"
-    r"|(<style\b[^>]*>.*?</style>)"
-    r"|(<[a-zA-Z][a-zA-Z0-9:-]*(?:\s+[^\"'<>=/\s]+(?:\s*=\s*(?:\"[^\"]*\"|'[^']*'|[^\s\"'=<>`]+))?)*\s*/?>)",
-    re.I | re.S,
-)
-WB_ATTR_RE = re.compile(
-    r"\s+(?:contenteditable|spellcheck|data-wb-[a-zA-Z0-9_-]*)"
-    r"(?:\s*=\s*(?:\"[^\"]*\"|'[^']*'|[^\s\"'=<>`]+))?",
-    re.I,
-)
 DATA_THEME_ATTR_RE = re.compile(
     r"(\bdata-theme\s*=\s*)(?:\"[^\"]*\"|'[^']*'|[^\s\"'=<>`]+)",
     re.I,
@@ -91,7 +74,6 @@ class DocumentSnapshot:
 @dataclass(frozen=True)
 class WriteBackPatch:
     tokens: dict[str, str]
-    sections: dict[str, str]
     theme: str | None = None
 
 
@@ -100,7 +82,6 @@ class WriteBackResult:
     path: str
     bytes_written: int
     updated_tokens: tuple[str, ...]
-    updated_sections: tuple[str, ...]
     theme: str | None
 
 
@@ -497,18 +478,6 @@ def list_sections(html_text: str, manifest: dict | None = None) -> tuple[Section
     )
 
 
-def sanitize_section_html(fragment: str) -> str:
-    cleaned = EPHEMERAL_WB_BLOCK_RE.sub("", fragment)
-
-    def _clean_tag(match: re.Match[str]) -> str:
-        open_tag = match.group(4)
-        if open_tag is None:
-            return match.group(0)
-        return WB_ATTR_RE.sub("", open_tag)
-
-    return TAG_TOKEN_RE.sub(_clean_tag, cleaned)
-
-
 def validate_patch(html_text: str, patch: WriteBackPatch) -> None:
     for name, value in patch.tokens.items():
         if not isinstance(name, str) or not TOKEN_NAME_RE.fullmatch(name):
@@ -526,14 +495,6 @@ def validate_patch(html_text: str, patch: WriteBackPatch) -> None:
     if patch.theme is not None:
         if not isinstance(patch.theme, str) or not THEME_NAME_RE.fullmatch(patch.theme):
             raise ValueError(f"invalid theme name: {patch.theme!r}")
-
-    if patch.sections:
-        parsed = _parse_document_structure(html_text)
-        for sid, fragment in patch.sections.items():
-            if sid not in parsed.section_spans:
-                raise ValueError(f"unknown section_id: {sid!r}")
-            if not isinstance(fragment, str):
-                raise ValueError(f"invalid section HTML type for {sid}: {type(fragment).__name__}")
 
 
 def _update_root_tokens(html_text: str, changed_tokens: dict[str, str]) -> str:
@@ -608,7 +569,7 @@ def _update_theme(html_text: str, theme: str) -> str:
     return updated
 
 
-def apply_patch(html_text: str, patch: WriteBackPatch) -> tuple[str, tuple[str, ...], tuple[str, ...]]:
+def apply_patch(html_text: str, patch: WriteBackPatch) -> tuple[str, tuple[str, ...]]:
     validate_patch(html_text, patch)
 
     current_tokens = parse_root_tokens(html_text)
@@ -626,28 +587,7 @@ def apply_patch(html_text: str, patch: WriteBackPatch) -> tuple[str, tuple[str, 
     if patch.theme is not None:
         updated_html = _update_theme(updated_html, patch.theme)
 
-    updated_sections: list[str] = []
-    if patch.sections:
-        parsed = _parse_document_structure(updated_html)
-        replacements: list[tuple[int, int, str, str]] = []
-        for sid, fragment in patch.sections.items():
-            start, end = parsed.section_spans[sid]
-            sanitized = sanitize_section_html(fragment)
-            if sanitized != updated_html[start:end]:
-                replacements.append((start, end, sid, sanitized))
-
-        selected: list[tuple[int, int, str, str]] = []
-        for item in sorted(replacements, key=lambda r: (r[0], -r[1])):
-            if selected and item[0] >= selected[-1][0] and item[1] <= selected[-1][1]:
-                continue
-            selected.append(item)
-
-        for start, end, sid, sanitized in sorted(selected, key=lambda r: r[0], reverse=True):
-            updated_html = updated_html[:start] + sanitized + updated_html[end:]
-            updated_sections.append(sid)
-        updated_sections = [sid for sid in patch.sections if sid in set(updated_sections)]
-
-    return updated_html, updated_tokens, tuple(updated_sections)
+    return updated_html, updated_tokens
 
 
 def load_document_snapshot(html_path: Path, data_dir: Path | None = None) -> DocumentSnapshot:
@@ -674,7 +614,7 @@ def load_document_snapshot(html_path: Path, data_dir: Path | None = None) -> Doc
 
 def write_back(html_path: Path, patch: WriteBackPatch) -> WriteBackResult:
     html_text = html_path.read_text(encoding="utf-8")
-    updated_html, updated_tokens, updated_sections = apply_patch(html_text, patch)
+    updated_html, updated_tokens = apply_patch(html_text, patch)
     payload = updated_html.encode("utf-8")
     tmp_path: Path | None = None
     try:
@@ -696,6 +636,5 @@ def write_back(html_path: Path, patch: WriteBackPatch) -> WriteBackResult:
         path=str(html_path),
         bytes_written=len(payload),
         updated_tokens=updated_tokens,
-        updated_sections=updated_sections,
         theme=patch.theme,
     )

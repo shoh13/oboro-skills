@@ -1,0 +1,2157 @@
+{
+ "assets": {},
+ "deckId": "dk_cache01",
+ "irVersion": "2.0",
+ "layouts": [
+  {
+   "hideChrome": [
+    "footer-left",
+    "footer-page",
+    "footer-rule"
+   ],
+   "layoutId": "ly_cover",
+   "masterId": "ms_default",
+   "name": "表紙",
+   "placeholders": [
+    {
+     "allowedKinds": [
+      "text"
+     ],
+     "frame": {
+      "h": 24,
+      "w": 1168,
+      "x": 56,
+      "y": 196
+     },
+     "reflowOrder": 10,
+     "role": "kicker",
+     "slotId": "kicker"
+    },
+    {
+     "allowedKinds": [
+      "text"
+     ],
+     "frame": {
+      "h": 132,
+      "w": 1168,
+      "x": 56,
+      "y": 232
+     },
+     "reflowOrder": 20,
+     "role": "coverTitle",
+     "slotId": "title"
+    },
+    {
+     "allowedKinds": [
+      "text"
+     ],
+     "frame": {
+      "h": 84,
+      "w": 1000,
+      "x": 56,
+      "y": 384
+     },
+     "reflowOrder": 30,
+     "role": "lead",
+     "slotId": "lead"
+    },
+    {
+     "allowedKinds": [
+      "text"
+     ],
+     "frame": {
+      "h": 28,
+      "w": 1168,
+      "x": 56,
+      "y": 560
+     },
+     "reflowOrder": 40,
+     "role": "meta",
+     "slotId": "meta"
+    }
+   ]
+  },
+  {
+   "hideChrome": [
+    "footer-left"
+   ],
+   "layoutId": "ly_divider",
+   "masterId": "ms_default",
+   "name": "章扉",
+   "placeholders": [
+    {
+     "allowedKinds": [
+      "text"
+     ],
+     "frame": {
+      "h": 24,
+      "w": 1168,
+      "x": 56,
+      "y": 256
+     },
+     "reflowOrder": 10,
+     "role": "kicker",
+     "slotId": "kicker"
+    },
+    {
+     "allowedKinds": [
+      "text"
+     ],
+     "frame": {
+      "h": 120,
+      "w": 1168,
+      "x": 56,
+      "y": 292
+     },
+     "reflowOrder": 20,
+     "role": "coverTitle",
+     "slotId": "title"
+    },
+    {
+     "allowedKinds": [
+      "text"
+     ],
+     "frame": {
+      "h": 64,
+      "w": 1000,
+      "x": 56,
+      "y": 428
+     },
+     "reflowOrder": 30,
+     "role": "lead",
+     "slotId": "lead"
+    }
+   ]
+  },
+  {
+   "layoutId": "ly_statement",
+   "masterId": "ms_default",
+   "name": "1 文主張＋根拠",
+   "placeholders": [
+    {
+     "allowedKinds": [
+      "text"
+     ],
+     "frame": {
+      "h": 20,
+      "w": 1168,
+      "x": 56,
+      "y": 40
+     },
+     "reflowOrder": 10,
+     "role": "kicker",
+     "slotId": "kicker"
+    },
+    {
+     "allowedKinds": [
+      "text"
+     ],
+     "frame": {
+      "h": 48,
+      "w": 1168,
+      "x": 56,
+      "y": 66
+     },
+     "reflowOrder": 20,
+     "role": "title",
+     "slotId": "title"
+    },
+    {
+     "allowedKinds": [
+      "text"
+     ],
+     "frame": {
+      "h": 150,
+      "w": 1168,
+      "x": 56,
+      "y": 140
+     },
+     "reflowOrder": 30,
+     "role": "statement",
+     "slotId": "statement"
+    },
+    {
+     "allowedKinds": [
+      "text",
+      "group",
+      "kpi-card"
+     ],
+     "autoLayout": {
+      "direction": "horizontal",
+      "gap": 24,
+      "justify": "start"
+     },
+     "frame": {
+      "h": 314,
+      "w": 1168,
+      "x": 56,
+      "y": 318
+     },
+     "reflowOrder": 40,
+     "role": "evidence",
+     "slotId": "evidence"
+    }
+   ]
+  },
+  {
+   "layoutId": "ly_two_column",
+   "masterId": "ms_default",
+   "name": "2 カラム比較",
+   "placeholders": [
+    {
+     "allowedKinds": [
+      "text"
+     ],
+     "frame": {
+      "h": 20,
+      "w": 1168,
+      "x": 56,
+      "y": 40
+     },
+     "reflowOrder": 10,
+     "role": "kicker",
+     "slotId": "kicker"
+    },
+    {
+     "allowedKinds": [
+      "text"
+     ],
+     "frame": {
+      "h": 48,
+      "w": 1168,
+      "x": 56,
+      "y": 66
+     },
+     "reflowOrder": 20,
+     "role": "title",
+     "slotId": "title"
+    },
+    {
+     "allowedKinds": [
+      "text",
+      "group",
+      "kpi-card",
+      "diagram-frame",
+      "chart",
+      "image",
+      "table",
+      "group"
+     ],
+     "frame": {
+      "h": 492,
+      "w": 568,
+      "x": 56,
+      "y": 140
+     },
+     "reflowOrder": 30,
+     "role": "primary",
+     "slotId": "primary"
+    },
+    {
+     "allowedKinds": [
+      "text",
+      "group",
+      "kpi-card",
+      "diagram-frame",
+      "chart",
+      "image",
+      "table",
+      "group"
+     ],
+     "frame": {
+      "h": 492,
+      "w": 568,
+      "x": 656,
+      "y": 140
+     },
+     "reflowOrder": 40,
+     "role": "secondary",
+     "slotId": "secondary"
+    }
+   ]
+  },
+  {
+   "layoutId": "ly_visual_split",
+   "masterId": "ms_default",
+   "name": "図解 60% ＋ 要点 40%",
+   "placeholders": [
+    {
+     "allowedKinds": [
+      "text"
+     ],
+     "frame": {
+      "h": 20,
+      "w": 1168,
+      "x": 56,
+      "y": 40
+     },
+     "reflowOrder": 10,
+     "role": "kicker",
+     "slotId": "kicker"
+    },
+    {
+     "allowedKinds": [
+      "text"
+     ],
+     "frame": {
+      "h": 48,
+      "w": 1168,
+      "x": 56,
+      "y": 66
+     },
+     "reflowOrder": 20,
+     "role": "title",
+     "slotId": "title"
+    },
+    {
+     "allowedKinds": [
+      "diagram-frame",
+      "chart",
+      "image",
+      "table",
+      "group"
+     ],
+     "frame": {
+      "h": 492,
+      "w": 680,
+      "x": 56,
+      "y": 140
+     },
+     "reflowOrder": 30,
+     "role": "visual",
+     "slotId": "visual"
+    },
+    {
+     "allowedKinds": [
+      "text",
+      "group",
+      "kpi-card"
+     ],
+     "autoLayout": {
+      "direction": "vertical",
+      "gap": 16,
+      "justify": "center"
+     },
+     "frame": {
+      "h": 492,
+      "w": 456,
+      "x": 768,
+      "y": 140
+     },
+     "reflowOrder": 40,
+     "role": "body",
+     "slotId": "body"
+    }
+   ]
+  },
+  {
+   "layoutId": "ly_kpi_strip",
+   "masterId": "ms_default",
+   "name": "大型数値 KPI",
+   "placeholders": [
+    {
+     "allowedKinds": [
+      "text"
+     ],
+     "frame": {
+      "h": 20,
+      "w": 1168,
+      "x": 56,
+      "y": 40
+     },
+     "reflowOrder": 10,
+     "role": "kicker",
+     "slotId": "kicker"
+    },
+    {
+     "allowedKinds": [
+      "text"
+     ],
+     "frame": {
+      "h": 48,
+      "w": 1168,
+      "x": 56,
+      "y": 66
+     },
+     "reflowOrder": 20,
+     "role": "title",
+     "slotId": "title"
+    },
+    {
+     "allowedKinds": [
+      "kpi-card",
+      "group"
+     ],
+     "autoLayout": {
+      "direction": "horizontal",
+      "gap": 24,
+      "justify": "start"
+     },
+     "frame": {
+      "h": 290,
+      "w": 1168,
+      "x": 56,
+      "y": 150
+     },
+     "reflowOrder": 30,
+     "role": "kpis",
+     "slotId": "kpis"
+    },
+    {
+     "allowedKinds": [
+      "text"
+     ],
+     "frame": {
+      "h": 164,
+      "w": 1168,
+      "x": 56,
+      "y": 468
+     },
+     "reflowOrder": 40,
+     "role": "note",
+     "slotId": "note"
+    }
+   ]
+  },
+  {
+   "layoutId": "ly_data_chart",
+   "masterId": "ms_default",
+   "name": "チャート主役",
+   "placeholders": [
+    {
+     "allowedKinds": [
+      "text"
+     ],
+     "frame": {
+      "h": 20,
+      "w": 1168,
+      "x": 56,
+      "y": 40
+     },
+     "reflowOrder": 10,
+     "role": "kicker",
+     "slotId": "kicker"
+    },
+    {
+     "allowedKinds": [
+      "text"
+     ],
+     "frame": {
+      "h": 48,
+      "w": 1168,
+      "x": 56,
+      "y": 66
+     },
+     "reflowOrder": 20,
+     "role": "title",
+     "slotId": "title"
+    },
+    {
+     "allowedKinds": [
+      "chart",
+      "image",
+      "table"
+     ],
+     "frame": {
+      "h": 492,
+      "w": 816,
+      "x": 56,
+      "y": 140
+     },
+     "reflowOrder": 30,
+     "role": "visual",
+     "slotId": "chart"
+    },
+    {
+     "allowedKinds": [
+      "text",
+      "kpi-card"
+     ],
+     "autoLayout": {
+      "direction": "vertical",
+      "gap": 16,
+      "justify": "center"
+     },
+     "frame": {
+      "h": 492,
+      "w": 320,
+      "x": 904,
+      "y": 140
+     },
+     "reflowOrder": 40,
+     "role": "takeaway",
+     "slotId": "takeaway"
+    }
+   ]
+  },
+  {
+   "layoutId": "ly_table_matrix",
+   "masterId": "ms_default",
+   "name": "比較表主役",
+   "placeholders": [
+    {
+     "allowedKinds": [
+      "text"
+     ],
+     "frame": {
+      "h": 20,
+      "w": 1168,
+      "x": 56,
+      "y": 40
+     },
+     "reflowOrder": 10,
+     "role": "kicker",
+     "slotId": "kicker"
+    },
+    {
+     "allowedKinds": [
+      "text"
+     ],
+     "frame": {
+      "h": 48,
+      "w": 1168,
+      "x": 56,
+      "y": 66
+     },
+     "reflowOrder": 20,
+     "role": "title",
+     "slotId": "title"
+    },
+    {
+     "allowedKinds": [
+      "table"
+     ],
+     "frame": {
+      "h": 404,
+      "w": 1168,
+      "x": 56,
+      "y": 140
+     },
+     "reflowOrder": 30,
+     "role": "visual",
+     "slotId": "table"
+    },
+    {
+     "allowedKinds": [
+      "text"
+     ],
+     "frame": {
+      "h": 68,
+      "w": 1168,
+      "x": 56,
+      "y": 564
+     },
+     "reflowOrder": 40,
+     "role": "note",
+     "slotId": "note"
+    }
+   ]
+  },
+  {
+   "layoutId": "ly_blank_canvas",
+   "masterId": "ms_default",
+   "name": "自由図解キャンバス",
+   "placeholders": [
+    {
+     "allowedKinds": [
+      "text"
+     ],
+     "frame": {
+      "h": 20,
+      "w": 1168,
+      "x": 56,
+      "y": 40
+     },
+     "reflowOrder": 10,
+     "role": "kicker",
+     "slotId": "kicker"
+    },
+    {
+     "allowedKinds": [
+      "text"
+     ],
+     "frame": {
+      "h": 48,
+      "w": 1168,
+      "x": 56,
+      "y": 66
+     },
+     "reflowOrder": 20,
+     "role": "title",
+     "slotId": "title"
+    },
+    {
+     "allowedKinds": [
+      "diagram-frame",
+      "group",
+      "chart",
+      "image"
+     ],
+     "frame": {
+      "h": 492,
+      "w": 1168,
+      "x": 56,
+      "y": 140
+     },
+     "reflowOrder": 30,
+     "role": "visual",
+     "slotId": "canvas"
+    }
+   ]
+  }
+ ],
+ "masters": [
+  {
+   "background": "token:--surface-elevated",
+   "chrome": [
+    {
+     "chromeId": "top-rule",
+     "fill": "token:--border-ink",
+     "frame": {
+      "h": 4,
+      "w": 1280,
+      "x": 0,
+      "y": 0
+     },
+     "kind": "bar"
+    },
+    {
+     "chromeId": "footer-rule",
+     "fill": "token:--border-subtle",
+     "frame": {
+      "h": 1,
+      "w": 1168,
+      "x": 56,
+      "y": 664
+     },
+     "kind": "rule"
+    },
+    {
+     "chromeId": "footer-left",
+     "frame": {
+      "h": 24,
+      "w": 840,
+      "x": 56,
+      "y": 674
+     },
+     "kind": "template-text",
+     "role": "caption",
+     "template": "{{slideFooter}}"
+    },
+    {
+     "align": "right",
+     "chromeId": "footer-page",
+     "frame": {
+      "h": 24,
+      "w": 160,
+      "x": 1064,
+      "y": 674
+     },
+     "kind": "template-text",
+     "role": "caption",
+     "template": "{{slideIndexPadded}} / {{slideCountPadded}}"
+    }
+   ],
+   "masterId": "ms_default",
+   "name": "標準マスター",
+   "safeMargins": {
+    "bottom": 56,
+    "left": 56,
+    "right": 56,
+    "top": 40
+   },
+   "typography": {
+    "body": {
+     "font": "token:--font-body",
+     "ink": "token:--ink-secondary",
+     "leading": 1.65,
+     "size": 17,
+     "weight": 400
+    },
+    "caption": {
+     "font": "token:--font-mono",
+     "ink": "token:--ink-muted",
+     "leading": 1.4,
+     "size": 13,
+     "weight": 400
+    },
+    "coverTitle": {
+     "font": "token:--font-display",
+     "ink": "token:--ink-primary",
+     "leading": 1.24,
+     "size": 46,
+     "weight": 700
+    },
+    "kicker": {
+     "font": "token:--font-mono",
+     "ink": "token:--accent",
+     "leading": 1.4,
+     "size": 13,
+     "tracking": 0.08,
+     "weight": 700
+    },
+    "labelStrong": {
+     "font": "token:--font-body",
+     "ink": "token:--ink-primary",
+     "leading": 1.35,
+     "size": 15,
+     "weight": 700
+    },
+    "lead": {
+     "font": "token:--font-body",
+     "ink": "token:--ink-secondary",
+     "leading": 1.55,
+     "size": 18,
+     "weight": 400
+    },
+    "slideTitle": {
+     "font": "token:--font-display",
+     "ink": "token:--ink-primary",
+     "leading": 1.3,
+     "size": 32,
+     "weight": 700
+    },
+    "statement": {
+     "font": "token:--font-display",
+     "ink": "token:--ink-primary",
+     "leading": 1.4,
+     "size": 30,
+     "weight": 700
+    }
+   }
+  }
+ ],
+ "meta": {
+  "author": "バックエンド基盤チーム",
+  "date": "2026-12-24",
+  "logicalSize": {
+   "height": 720,
+   "width": 1280
+  },
+  "projection": {
+   "mobile": "hybrid-reflow",
+   "print": "a4-landscape-fit-16x9"
+  },
+  "revision": "v3",
+  "theme": "swiss-technical",
+  "title": "読取キャッシュ基盤 設計レビュー",
+  "tokenOverrides": {}
+ },
+ "slides": [
+  {
+   "chromeOverrides": {},
+   "connectors": [],
+   "footerText": "",
+   "fragments": [],
+   "hidden": false,
+   "layoutId": "ly_cover",
+   "nodes": [
+    {
+     "autoFit": "warn",
+     "blocks": [
+      {
+       "runs": [
+        {
+         "text": "ARCHITECTURE REVIEW · 01"
+        }
+       ],
+       "type": "p"
+      }
+     ],
+     "id": "nd_kicker01",
+     "kind": "text",
+     "locked": false,
+     "provenance": {
+      "authoredBy": "ai",
+      "humanOverrides": {},
+      "pinnedProps": []
+     },
+     "role": "kicker",
+     "slotId": "kicker",
+     "transform": {
+      "h": 24,
+      "rotationDeg": 0,
+      "w": 1168,
+      "x": 56,
+      "y": 196
+     },
+     "visible": true,
+     "zIndex": 1
+    },
+    {
+     "autoFit": "warn",
+     "blocks": [
+      {
+       "runs": [
+        {
+         "text": "読取キャッシュ基盤の 3 段階設計"
+        }
+       ],
+       "type": "p"
+      }
+     ],
+     "id": "nd_title01",
+     "kind": "text",
+     "locked": false,
+     "provenance": {
+      "authoredBy": "ai",
+      "humanOverrides": {},
+      "pinnedProps": []
+     },
+     "role": "coverTitle",
+     "slotId": "title",
+     "transform": {
+      "h": 132,
+      "rotationDeg": 0,
+      "w": 1168,
+      "x": 56,
+      "y": 232
+     },
+     "visible": true,
+     "zIndex": 1
+    },
+    {
+     "autoFit": "warn",
+     "blocks": [
+      {
+       "runs": [
+        {
+         "text": "API p95 応答時間を 120ms 以内に収める構成と、運用リスクへの対策を共有します。"
+        }
+       ],
+       "type": "p"
+      }
+     ],
+     "id": "nd_lead01",
+     "kind": "text",
+     "locked": false,
+     "provenance": {
+      "authoredBy": "ai",
+      "humanOverrides": {},
+      "pinnedProps": []
+     },
+     "role": "lead",
+     "slotId": "lead",
+     "transform": {
+      "h": 84,
+      "rotationDeg": 0,
+      "w": 1000,
+      "x": 56,
+      "y": 384
+     },
+     "visible": true,
+     "zIndex": 1
+    },
+    {
+     "autoFit": "warn",
+     "blocks": [
+      {
+       "runs": [
+        {
+         "text": "バックエンド基盤チーム · 2026-12-24 · v3"
+        }
+       ],
+       "type": "p"
+      }
+     ],
+     "id": "nd_meta01",
+     "kind": "text",
+     "locked": false,
+     "provenance": {
+      "authoredBy": "ai",
+      "humanOverrides": {},
+      "pinnedProps": []
+     },
+     "role": "meta",
+     "slotId": "meta",
+     "transform": {
+      "h": 28,
+      "rotationDeg": 0,
+      "w": 1168,
+      "x": 56,
+      "y": 560
+     },
+     "visible": true,
+     "zIndex": 1
+    }
+   ],
+   "sectionId": "sec-01",
+   "slideId": "sl_01",
+   "speakerNotes": {
+    "estimatedSeconds": 30,
+    "markdown": "結論から話す。p95 120ms の目標と 3 段構成の全体像だけを 30 秒で伝える。"
+   }
+  },
+  {
+   "chromeOverrides": {},
+   "connectors": [],
+   "footerText": "数値制約",
+   "fragments": [],
+   "hidden": false,
+   "layoutId": "ly_kpi_strip",
+   "nodes": [
+    {
+     "autoFit": "warn",
+     "blocks": [
+      {
+       "runs": [
+        {
+         "text": "TARGETS & BUDGETS · 02"
+        }
+       ],
+       "type": "p"
+      }
+     ],
+     "id": "nd_kicker02",
+     "kind": "text",
+     "locked": false,
+     "provenance": {
+      "authoredBy": "ai",
+      "humanOverrides": {},
+      "pinnedProps": []
+     },
+     "role": "kicker",
+     "slotId": "kicker",
+     "transform": {
+      "h": 20,
+      "rotationDeg": 0,
+      "w": 1168,
+      "x": 56,
+      "y": 40
+     },
+     "visible": true,
+     "zIndex": 1
+    },
+    {
+     "autoFit": "warn",
+     "blocks": [
+      {
+       "runs": [
+        {
+         "text": "3 つの数値制約で読取経路を設計する"
+        }
+       ],
+       "type": "p"
+      }
+     ],
+     "id": "nd_title02",
+     "kind": "text",
+     "locked": false,
+     "provenance": {
+      "authoredBy": "ai",
+      "humanOverrides": {},
+      "pinnedProps": []
+     },
+     "role": "title",
+     "slotId": "title",
+     "transform": {
+      "h": 48,
+      "rotationDeg": 0,
+      "w": 1168,
+      "x": 56,
+      "y": 66
+     },
+     "visible": true,
+     "zIndex": 1
+    },
+    {
+     "delta": "目標上限",
+     "description": "読取 API 応答の上限目標",
+     "emphasisToken": "token:--accent",
+     "id": "nd_kpi_p95",
+     "kind": "kpi-card",
+     "label": "P95 LATENCY",
+     "locked": false,
+     "provenance": {
+      "authoredBy": "ai",
+      "humanOverrides": {},
+      "pinnedProps": []
+     },
+     "slotId": "kpis",
+     "transform": {
+      "h": 290,
+      "rotationDeg": 0,
+      "w": 373,
+      "x": 56,
+      "y": 150
+     },
+     "value": "120ms",
+     "visible": true,
+     "zIndex": 1
+    },
+    {
+     "delta": "上限",
+     "description": "TTL 30 秒のインメモリ上限",
+     "emphasisToken": "token:--status-positive",
+     "id": "nd_kpi_edge",
+     "kind": "kpi-card",
+     "label": "EDGE MEMORY",
+     "locked": false,
+     "provenance": {
+      "authoredBy": "ai",
+      "humanOverrides": {},
+      "pinnedProps": []
+     },
+     "slotId": "kpis",
+     "transform": {
+      "h": 290,
+      "rotationDeg": 0,
+      "w": 373,
+      "x": 453,
+      "y": 150
+     },
+     "value": "200KB",
+     "visible": true,
+     "zIndex": 1
+    },
+    {
+     "delta": "分散",
+     "description": "同時失効による集中を分散",
+     "emphasisToken": "token:--status-caution",
+     "id": "nd_kpi_jitter",
+     "kind": "kpi-card",
+     "label": "TTL JITTER",
+     "locked": false,
+     "provenance": {
+      "authoredBy": "ai",
+      "humanOverrides": {},
+      "pinnedProps": []
+     },
+     "slotId": "kpis",
+     "transform": {
+      "h": 290,
+      "rotationDeg": 0,
+      "w": 373,
+      "x": 850,
+      "y": 150
+     },
+     "value": "±10%",
+     "visible": true,
+     "zIndex": 1
+    },
+    {
+     "autoFit": "warn",
+     "blocks": [
+      {
+       "runs": [
+        {
+         "text": "3 指標はすべて本番計測値（2026-12 第 2 週）を基準にした。目標を超えた場合は Redis 層の TTL を先に見直す。"
+        }
+       ],
+       "type": "p"
+      }
+     ],
+     "id": "nd_note02",
+     "kind": "text",
+     "locked": false,
+     "provenance": {
+      "authoredBy": "ai",
+      "humanOverrides": {},
+      "pinnedProps": []
+     },
+     "role": "note",
+     "slotId": "note",
+     "transform": {
+      "h": 164,
+      "rotationDeg": 0,
+      "w": 1168,
+      "x": 56,
+      "y": 468
+     },
+     "visible": true,
+     "zIndex": 1
+    }
+   ],
+   "sectionId": "sec-02",
+   "slideId": "sl_02",
+   "speakerNotes": {
+    "estimatedSeconds": 40,
+    "markdown": "3 つの数字を左から順に読み上げる。"
+   }
+  },
+  {
+   "chromeOverrides": {},
+   "connectors": [],
+   "footerText": "3 段階読取構成",
+   "fragments": [
+    {
+     "step": 1,
+     "targets": [
+      {
+       "effect": "appear",
+       "nodeId": "nd_bullets03",
+       "subTarget": "item:li_01"
+      }
+     ],
+     "trigger": "click"
+    },
+    {
+     "step": 2,
+     "targets": [
+      {
+       "effect": "appear",
+       "nodeId": "nd_bullets03",
+       "subTarget": "item:li_02"
+      },
+      {
+       "effect": "emphasize",
+       "nodeId": "nd_box_redis"
+      }
+     ],
+     "trigger": "click"
+    },
+    {
+     "step": 3,
+     "targets": [
+      {
+       "effect": "appear",
+       "nodeId": "nd_bullets03",
+       "subTarget": "item:li_03"
+      }
+     ],
+     "trigger": "click"
+    }
+   ],
+   "hidden": false,
+   "layoutId": "ly_visual_split",
+   "nodes": [
+    {
+     "autoFit": "warn",
+     "blocks": [
+      {
+       "runs": [
+        {
+         "text": "READ FLOW · 03"
+        }
+       ],
+       "type": "p"
+      }
+     ],
+     "id": "nd_kicker03",
+     "kind": "text",
+     "locked": false,
+     "provenance": {
+      "authoredBy": "ai",
+      "humanOverrides": {},
+      "pinnedProps": []
+     },
+     "role": "kicker",
+     "slotId": "kicker",
+     "transform": {
+      "h": 20,
+      "rotationDeg": 0,
+      "w": 1168,
+      "x": 56,
+      "y": 40
+     },
+     "visible": true,
+     "zIndex": 1
+    },
+    {
+     "autoFit": "warn",
+     "blocks": [
+      {
+       "runs": [
+        {
+         "text": "Edge → Redis → PostgreSQL の 3 段吸収"
+        }
+       ],
+       "type": "p"
+      }
+     ],
+     "id": "nd_title03",
+     "kind": "text",
+     "locked": false,
+     "provenance": {
+      "authoredBy": "ai",
+      "humanOverrides": {},
+      "pinnedProps": []
+     },
+     "role": "title",
+     "slotId": "title",
+     "transform": {
+      "h": 48,
+      "rotationDeg": 0,
+      "w": 1168,
+      "x": 56,
+      "y": 66
+     },
+     "visible": true,
+     "zIndex": 1
+    },
+    {
+     "connectors": [
+      {
+       "from": {
+        "anchor": {
+         "side": "bottom",
+         "t": 0.5
+        },
+        "nodeId": "nd_box_edge"
+       },
+       "id": "cn_edge_redis",
+       "label": {
+        "offset": {
+         "dx": 14,
+         "dy": 0
+        },
+        "t": 0.5,
+        "text": "cache miss"
+       },
+       "markerEnd": "arrow",
+       "markerStart": "none",
+       "routing": "orthogonal",
+       "style": {
+        "dash": "solid",
+        "stroke": "token:--accent",
+        "strokeWidth": 2
+       },
+       "to": {
+        "anchor": {
+         "side": "top",
+         "t": 0.5
+        },
+        "nodeId": "nd_box_redis"
+       },
+       "waypoints": []
+      },
+      {
+       "from": {
+        "anchor": {
+         "side": "bottom",
+         "t": 0.5
+        },
+        "nodeId": "nd_box_redis"
+       },
+       "id": "cn_redis_db",
+       "label": {
+        "offset": {
+         "dx": 14,
+         "dy": 0
+        },
+        "t": 0.5,
+        "text": "miss"
+       },
+       "markerEnd": "arrow",
+       "markerStart": "none",
+       "routing": "orthogonal",
+       "style": {
+        "dash": "dashed",
+        "stroke": "token:--border-strong",
+        "strokeWidth": 2
+       },
+       "to": {
+        "anchor": {
+         "side": "top",
+         "t": 0.5
+        },
+        "nodeId": "nd_box_db"
+       },
+       "waypoints": []
+      }
+     ],
+     "id": "nd_diag03",
+     "kind": "diagram-frame",
+     "ledgerFallback": [
+      "Edge メモリで cache miss になった読取は Redis 共有へ進む。",
+      "Redis でも miss のときだけ PostgreSQL リードレプリカへ問い合わせる。"
+     ],
+     "locked": false,
+     "nodes": [
+      {
+       "autoFit": "warn",
+       "blocks": [
+        {
+         "runs": [
+          {
+           "text": "1. Edge メモリ（TTL 30 秒 / 上限 200KB）"
+          }
+         ],
+         "styleRole": "labelStrong",
+         "type": "p"
+        },
+        {
+         "runs": [
+          {
+           "text": "最前段でホットキーを吸収"
+          }
+         ],
+         "styleRole": "caption",
+         "type": "p"
+        }
+       ],
+       "geometry": "rect",
+       "id": "nd_box_edge",
+       "kind": "shape",
+       "provenance": {
+        "authoredBy": "human",
+        "humanOverrides": {
+         "transform.x": {
+          "txId": "tx_014",
+          "updatedAt": "2026-12-24T00:10:00+09:00",
+          "value": 40
+         }
+        },
+        "pinnedProps": [
+         "transform"
+        ]
+       },
+       "style": {
+        "fill": "token:--surface-elevated",
+        "stroke": "token:--border-strong",
+        "strokeWidth": 1.5
+       },
+       "transform": {
+        "h": 104,
+        "rotationDeg": 0,
+        "w": 600,
+        "x": 40,
+        "y": 28
+       },
+       "zIndex": 1
+      },
+      {
+       "autoFit": "warn",
+       "blocks": [
+        {
+         "runs": [
+          {
+           "text": "2. Redis 共有（TTL 10 分 / 非同期無効化）"
+          }
+         ],
+         "styleRole": "labelStrong",
+         "type": "p"
+        },
+        {
+         "runs": [
+          {
+           "text": "インスタンス間の重複取得を抑制"
+          }
+         ],
+         "styleRole": "caption",
+         "type": "p"
+        }
+       ],
+       "geometry": "rect",
+       "id": "nd_box_redis",
+       "kind": "shape",
+       "provenance": {
+        "authoredBy": "ai",
+        "humanOverrides": {},
+        "pinnedProps": []
+       },
+       "style": {
+        "fill": "token:--surface-elevated",
+        "stroke": "token:--accent",
+        "strokeWidth": 1.5
+       },
+       "transform": {
+        "h": 104,
+        "rotationDeg": 0,
+        "w": 600,
+        "x": 40,
+        "y": 192
+       },
+       "zIndex": 1
+      },
+      {
+       "autoFit": "warn",
+       "blocks": [
+        {
+         "runs": [
+          {
+           "text": "3. PostgreSQL リードレプリカ"
+          }
+         ],
+         "styleRole": "labelStrong",
+         "type": "p"
+        },
+        {
+         "runs": [
+          {
+           "text": "未ヒット時だけ問い合わせる"
+          }
+         ],
+         "styleRole": "caption",
+         "type": "p"
+        }
+       ],
+       "geometry": "rect",
+       "id": "nd_box_db",
+       "kind": "shape",
+       "provenance": {
+        "authoredBy": "ai",
+        "humanOverrides": {},
+        "pinnedProps": []
+       },
+       "style": {
+        "fill": "token:--surface-elevated",
+        "stroke": "token:--border-strong",
+        "strokeWidth": 1.5
+       },
+       "transform": {
+        "h": 104,
+        "rotationDeg": 0,
+        "w": 600,
+        "x": 40,
+        "y": 356
+       },
+       "zIndex": 1
+      }
+     ],
+     "provenance": {
+      "authoredBy": "ai",
+      "humanOverrides": {},
+      "pinnedProps": []
+     },
+     "slotId": "visual",
+     "style": {
+      "fill": "token:--surface-subtle",
+      "stroke": "token:--border-subtle",
+      "strokeWidth": 1
+     },
+     "transform": {
+      "h": 492,
+      "rotationDeg": 0,
+      "w": 680,
+      "x": 56,
+      "y": 140
+     },
+     "viewBox": {
+      "h": 492,
+      "w": 680
+     },
+     "visible": true,
+     "zIndex": 2
+    },
+    {
+     "autoFit": "shrink-text",
+     "blocks": [
+      {
+       "items": [
+        {
+         "itemId": "li_01",
+         "runs": [
+          {
+           "bold": true,
+           "text": "Edge 層"
+          },
+          {
+           "text": ": 200KB 以下の頻繁な応答を 30 秒間返す。"
+          }
+         ]
+        },
+        {
+         "itemId": "li_02",
+         "runs": [
+          {
+           "bold": true,
+           "text": "Redis 層"
+          },
+          {
+           "text": ": 10 分間共有し、更新イベントで非同期無効化する。"
+          }
+         ]
+        },
+        {
+         "itemId": "li_03",
+         "runs": [
+          {
+           "bold": true,
+           "text": "DB 層"
+          },
+          {
+           "text": ": 未ヒット時だけリードレプリカへ流す。"
+          }
+         ]
+        }
+       ],
+       "type": "bulletList"
+      }
+     ],
+     "constraints": {
+      "minH": 120,
+      "sizingX": "fill",
+      "sizingY": "hug"
+     },
+     "id": "nd_bullets03",
+     "kind": "text",
+     "locked": false,
+     "provenance": {
+      "authoredBy": "ai",
+      "humanOverrides": {},
+      "pinnedProps": []
+     },
+     "role": "body",
+     "slotId": "body",
+     "transform": {
+      "h": 492,
+      "rotationDeg": 0,
+      "w": 456,
+      "x": 768,
+      "y": 140
+     },
+     "visible": true,
+     "zIndex": 3
+    }
+   ],
+   "sectionId": "sec-03",
+   "slideId": "sl_03",
+   "speakerNotes": {
+    "estimatedSeconds": 45,
+    "markdown": "まず Edge 層で 80% の読取を吸収する前提を説明し、ステップ 2 で Redis 無効化の遅延許容に触れる。"
+   }
+  },
+  {
+   "chromeOverrides": {},
+   "connectors": [],
+   "footerText": "応答時間",
+   "fragments": [],
+   "hidden": false,
+   "layoutId": "ly_data_chart",
+   "nodes": [
+    {
+     "autoFit": "warn",
+     "blocks": [
+      {
+       "runs": [
+        {
+         "text": "MEASURED LATENCY · 04"
+        }
+       ],
+       "type": "p"
+      }
+     ],
+     "id": "nd_kicker04",
+     "kind": "text",
+     "locked": false,
+     "provenance": {
+      "authoredBy": "ai",
+      "humanOverrides": {},
+      "pinnedProps": []
+     },
+     "role": "kicker",
+     "slotId": "kicker",
+     "transform": {
+      "h": 20,
+      "rotationDeg": 0,
+      "w": 1168,
+      "x": 56,
+      "y": 40
+     },
+     "visible": true,
+     "zIndex": 1
+    },
+    {
+     "autoFit": "warn",
+     "blocks": [
+      {
+       "runs": [
+        {
+         "text": "p95 は Edge で 14ms、DB 直読は目標を超える"
+        }
+       ],
+       "type": "p"
+      }
+     ],
+     "id": "nd_title04",
+     "kind": "text",
+     "locked": false,
+     "provenance": {
+      "authoredBy": "ai",
+      "humanOverrides": {},
+      "pinnedProps": []
+     },
+     "role": "title",
+     "slotId": "title",
+     "transform": {
+      "h": 48,
+      "rotationDeg": 0,
+      "w": 1168,
+      "x": 56,
+      "y": 66
+     },
+     "visible": true,
+     "zIndex": 1
+    },
+    {
+     "id": "nd_chart_latency",
+     "kind": "chart",
+     "locked": false,
+     "provenance": {
+      "authoredBy": "ai",
+      "humanOverrides": {},
+      "pinnedProps": []
+     },
+     "slotId": "chart",
+     "spec": {
+      "annotations": [
+       {
+        "axis": "value",
+        "label": "目標上限 120ms",
+        "stroke": "token:--status-caution",
+        "type": "threshold",
+        "value": 120
+       }
+      ],
+      "chartType": "bar-horizontal",
+      "data": {
+       "columns": [
+        {
+         "key": "layer",
+         "label": "応答層",
+         "type": "nominal"
+        },
+        {
+         "key": "p95",
+         "label": "p95 (ms)",
+         "type": "quantitative",
+         "unit": "ms"
+        }
+       ],
+       "rows": [
+        [
+         "Edge メモリ",
+         14
+        ],
+        [
+         "Redis 共有",
+         38
+        ],
+        [
+         "PostgreSQL 直読",
+         142
+        ]
+       ]
+      },
+      "encoding": {
+       "category": "layer",
+       "palette": [
+        "token:--accent",
+        "token:--border-strong",
+        "token:--status-positive",
+        "token:--status-caution"
+       ],
+       "values": [
+        "p95"
+       ]
+      },
+      "options": {
+       "legendPosition": "none",
+       "showDataLabels": true,
+       "showGrid": true,
+       "valueDomain": [
+        0,
+        160
+       ]
+      },
+      "title": "キャッシュ層別の p95 応答時間 (ms)"
+     },
+     "transform": {
+      "h": 492,
+      "rotationDeg": 0,
+      "w": 816,
+      "x": 56,
+      "y": 140
+     },
+     "visible": true,
+     "zIndex": 2
+    },
+    {
+     "autoFit": "warn",
+     "blocks": [
+      {
+       "runs": [
+        {
+         "text": "DB 直読の 142ms は目標 120ms を 22ms 超える。"
+        }
+       ],
+       "type": "p"
+      },
+      {
+       "runs": [
+        {
+         "text": "Redis 層のヒット率を 92% 以上に保てば、全体 p95 は 120ms 以内に収まる。"
+        }
+       ],
+       "type": "p"
+      }
+     ],
+     "constraints": {
+      "sizingX": "fill",
+      "sizingY": "hug"
+     },
+     "id": "nd_take04",
+     "kind": "text",
+     "locked": false,
+     "provenance": {
+      "authoredBy": "ai",
+      "humanOverrides": {},
+      "pinnedProps": []
+     },
+     "role": "body",
+     "slotId": "takeaway",
+     "transform": {
+      "h": 492,
+      "rotationDeg": 0,
+      "w": 320,
+      "x": 904,
+      "y": 140
+     },
+     "visible": true,
+     "zIndex": 1
+    }
+   ],
+   "sectionId": "sec-04",
+   "slideId": "sl_04",
+   "speakerNotes": {
+    "estimatedSeconds": 35,
+    "markdown": "閾値線を指して、DB 直読だけが目標を超えていることを示す。"
+   }
+  },
+  {
+   "chromeOverrides": {},
+   "connectors": [],
+   "footerText": "運用リスク",
+   "fragments": [],
+   "hidden": false,
+   "layoutId": "ly_table_matrix",
+   "nodes": [
+    {
+     "autoFit": "warn",
+     "blocks": [
+      {
+       "runs": [
+        {
+         "text": "RISK MATRIX · 05"
+        }
+       ],
+       "type": "p"
+      }
+     ],
+     "id": "nd_kicker05",
+     "kind": "text",
+     "locked": false,
+     "provenance": {
+      "authoredBy": "ai",
+      "humanOverrides": {},
+      "pinnedProps": []
+     },
+     "role": "kicker",
+     "slotId": "kicker",
+     "transform": {
+      "h": 20,
+      "rotationDeg": 0,
+      "w": 1168,
+      "x": 56,
+      "y": 40
+     },
+     "visible": true,
+     "zIndex": 1
+    },
+    {
+     "autoFit": "warn",
+     "blocks": [
+      {
+       "runs": [
+        {
+         "text": "運用リスク 3 点と対策の優先度"
+        }
+       ],
+       "type": "p"
+      }
+     ],
+     "id": "nd_title05",
+     "kind": "text",
+     "locked": false,
+     "provenance": {
+      "authoredBy": "ai",
+      "humanOverrides": {},
+      "pinnedProps": []
+     },
+     "role": "title",
+     "slotId": "title",
+     "transform": {
+      "h": 48,
+      "rotationDeg": 0,
+      "w": 1168,
+      "x": 56,
+      "y": 66
+     },
+     "visible": true,
+     "zIndex": 1
+    },
+    {
+     "columns": [
+      {
+       "key": "risk",
+       "label": "リスク",
+       "widthRatio": 0.3
+      },
+      {
+       "key": "impact",
+       "label": "影響",
+       "widthRatio": 0.4
+      },
+      {
+       "key": "prob",
+       "label": "発生確率",
+       "numeric": true,
+       "widthRatio": 0.12
+      },
+      {
+       "key": "plan",
+       "label": "対策",
+       "widthRatio": 0.18
+      }
+     ],
+     "id": "nd_table05",
+     "kind": "table",
+     "locked": false,
+     "mobile": "stack-cards",
+     "provenance": {
+      "authoredBy": "ai",
+      "humanOverrides": {},
+      "pinnedProps": []
+     },
+     "rows": [
+      [
+       "同時失効の集中",
+       "DB への読取が一時的に 8 倍になる",
+       "15%",
+       "TTL ジッタ ±10%"
+      ],
+      [
+       "Redis 障害",
+       "全読取が DB 直読になる",
+       "3%",
+       "Edge 延長モード"
+      ],
+      [
+       "無効化イベント遅延",
+       "最大 10 分古い値を返す",
+       "8%",
+       "版番号付きキー"
+      ]
+     ],
+     "slotId": "table",
+     "transform": {
+      "h": 404,
+      "rotationDeg": 0,
+      "w": 1168,
+      "x": 56,
+      "y": 140
+     },
+     "visible": true,
+     "zIndex": 2
+    },
+    {
+     "autoFit": "warn",
+     "blocks": [
+      {
+       "runs": [
+        {
+         "text": "発生確率は 2026 年の障害記録 42 件から算出した。"
+        }
+       ],
+       "type": "p"
+      }
+     ],
+     "id": "nd_note05",
+     "kind": "text",
+     "locked": false,
+     "provenance": {
+      "authoredBy": "ai",
+      "humanOverrides": {},
+      "pinnedProps": []
+     },
+     "role": "note",
+     "slotId": "note",
+     "transform": {
+      "h": 68,
+      "rotationDeg": 0,
+      "w": 1168,
+      "x": 56,
+      "y": 564
+     },
+     "visible": true,
+     "zIndex": 1
+    }
+   ],
+   "sectionId": "sec-05",
+   "slideId": "sl_05",
+   "speakerNotes": {
+    "estimatedSeconds": 50,
+    "markdown": "上から順に。Redis 障害時の Edge 延長モードを強調する。"
+   }
+  },
+  {
+   "chromeOverrides": {},
+   "connectors": [],
+   "footerText": "次の検証",
+   "fragments": [],
+   "hidden": false,
+   "layoutId": "ly_two_column",
+   "nodes": [
+    {
+     "autoFit": "warn",
+     "blocks": [
+      {
+       "runs": [
+        {
+         "text": "NEXT ACTIONS · 06"
+        }
+       ],
+       "type": "p"
+      }
+     ],
+     "id": "nd_kicker06",
+     "kind": "text",
+     "locked": false,
+     "provenance": {
+      "authoredBy": "ai",
+      "humanOverrides": {},
+      "pinnedProps": []
+     },
+     "role": "kicker",
+     "slotId": "kicker",
+     "transform": {
+      "h": 20,
+      "rotationDeg": 0,
+      "w": 1168,
+      "x": 56,
+      "y": 40
+     },
+     "visible": true,
+     "zIndex": 1
+    },
+    {
+     "autoFit": "warn",
+     "blocks": [
+      {
+       "runs": [
+        {
+         "text": "来週までに 2 つの負荷試験で前提を確かめる"
+        }
+       ],
+       "type": "p"
+      }
+     ],
+     "id": "nd_title06",
+     "kind": "text",
+     "locked": false,
+     "provenance": {
+      "authoredBy": "ai",
+      "humanOverrides": {},
+      "pinnedProps": []
+     },
+     "role": "title",
+     "slotId": "title",
+     "transform": {
+      "h": 48,
+      "rotationDeg": 0,
+      "w": 1168,
+      "x": 56,
+      "y": 66
+     },
+     "visible": true,
+     "zIndex": 1
+    },
+    {
+     "autoFit": "warn",
+     "blocks": [
+      {
+       "runs": [
+        {
+         "text": "試験 A: 同時失効"
+        }
+       ],
+       "styleRole": "labelStrong",
+       "type": "h"
+      },
+      {
+       "items": [
+        {
+         "itemId": "li_a1",
+         "runs": [
+          {
+           "text": "10 万キーを同時に失効させ、DB の QPS を測る。"
+          }
+         ]
+        },
+        {
+         "itemId": "li_a2",
+         "runs": [
+          {
+           "text": "合格条件: DB QPS が平常時の 3 倍以内。"
+          }
+         ]
+        }
+       ],
+       "type": "bulletList"
+      }
+     ],
+     "id": "nd_prim06",
+     "kind": "text",
+     "locked": false,
+     "provenance": {
+      "authoredBy": "ai",
+      "humanOverrides": {},
+      "pinnedProps": []
+     },
+     "role": "primary",
+     "slotId": "primary",
+     "transform": {
+      "h": 492,
+      "rotationDeg": 0,
+      "w": 568,
+      "x": 56,
+      "y": 140
+     },
+     "visible": true,
+     "zIndex": 1
+    },
+    {
+     "autoFit": "warn",
+     "blocks": [
+      {
+       "runs": [
+        {
+         "text": "試験 B: Redis 停止"
+        }
+       ],
+       "styleRole": "labelStrong",
+       "type": "h"
+      },
+      {
+       "items": [
+        {
+         "itemId": "li_b1",
+         "runs": [
+          {
+           "text": "Redis を 5 分止め、Edge 延長モードの p95 を測る。"
+          }
+         ]
+        },
+        {
+         "itemId": "li_b2",
+         "runs": [
+          {
+           "text": "合格条件: p95 が 180ms 以内。"
+          }
+         ]
+        }
+       ],
+       "type": "bulletList"
+      }
+     ],
+     "id": "nd_sec06",
+     "kind": "text",
+     "locked": false,
+     "provenance": {
+      "authoredBy": "ai",
+      "humanOverrides": {},
+      "pinnedProps": []
+     },
+     "role": "secondary",
+     "slotId": "secondary",
+     "transform": {
+      "h": 492,
+      "rotationDeg": 0,
+      "w": 568,
+      "x": 656,
+      "y": 140
+     },
+     "visible": true,
+     "zIndex": 1
+    }
+   ],
+   "sectionId": "sec-06",
+   "slideId": "sl_06",
+   "speakerNotes": {
+    "estimatedSeconds": 30,
+    "markdown": "担当と期限は議事録で確定する。"
+   }
+  },
+  {
+   "chromeOverrides": {},
+   "connectors": [],
+   "footerText": "付録",
+   "fragments": [],
+   "hidden": true,
+   "layoutId": "ly_divider",
+   "nodes": [
+    {
+     "autoFit": "warn",
+     "blocks": [
+      {
+       "runs": [
+        {
+         "text": "APPENDIX"
+        }
+       ],
+       "type": "p"
+      }
+     ],
+     "id": "nd_kicker07",
+     "kind": "text",
+     "locked": false,
+     "provenance": {
+      "authoredBy": "ai",
+      "humanOverrides": {},
+      "pinnedProps": []
+     },
+     "role": "kicker",
+     "slotId": "kicker",
+     "transform": {
+      "h": 24,
+      "rotationDeg": 0,
+      "w": 1168,
+      "x": 56,
+      "y": 256
+     },
+     "visible": true,
+     "zIndex": 1
+    },
+    {
+     "autoFit": "warn",
+     "blocks": [
+      {
+       "runs": [
+        {
+         "text": "付録: 計測条件の詳細"
+        }
+       ],
+       "type": "p"
+      }
+     ],
+     "id": "nd_title07",
+     "kind": "text",
+     "locked": false,
+     "provenance": {
+      "authoredBy": "ai",
+      "humanOverrides": {},
+      "pinnedProps": []
+     },
+     "role": "coverTitle",
+     "slotId": "title",
+     "transform": {
+      "h": 120,
+      "rotationDeg": 0,
+      "w": 1168,
+      "x": 56,
+      "y": 292
+     },
+     "visible": true,
+     "zIndex": 1
+    }
+   ],
+   "sectionId": "sec-07",
+   "slideId": "sl_07",
+   "speakerNotes": {
+    "estimatedSeconds": 0,
+    "markdown": "質疑のときだけ表示する。"
+   }
+  }
+ ]
+}

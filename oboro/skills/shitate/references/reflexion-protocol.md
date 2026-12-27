@@ -70,7 +70,14 @@
    ```
 3. 記録した ID とルールを短く報告する。
 
-Sidecar Workbench（`scripts/workbench.py`）の編集・コメントも、`修正プロンプト` タブの「教訓として登録（lessons.jsonl）」から追記できます。編集内容から下書きが入力されますが自動登録はされず、利用者が 1 文の判断規則（`rule`）を入力して「教訓を登録」を押したときだけ記録されます。
+Sidecar（`scripts/workbench.py`）の「教訓候補」からも追記できる。保存済みの Transaction 列から、次の編集傾向が候補として集計される。
+
+- 2 枚以上のチャートを `bar` から `bar-horizontal` へ変えた
+- 2 枚以上のスライドで箇条書きを減らした、または `autoFit: shrink-text` にした
+- `ly_statement` / `ly_two_column` から `ly_visual_split` へ切り替えた
+- `:root` の色トークンを変えた（コントラスト比を併記する）
+
+候補は下書きで、自動登録はされない。利用者が `trigger`・`before`・`after`・`rule` を確認して「登録」を押したものだけが記録される。同じ趣旨の既存教訓があるときは、置き換え（既存 ID の削除と新規登録）が提案される。
 
 ---
 

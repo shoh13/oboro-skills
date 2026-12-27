@@ -238,7 +238,7 @@ pre {
 - **横 1 列過密の回避**：5 工程以上のフロー図を横 1 列に並べず、垂直主軸＋右チャンネル差戻し配管（`viewBox="0 0 760 ..."` 以下を目安、文字サイズ `12px`〜`15px`）または 2 段構造にして、スマホ幅と A4 印刷の双方で文字が潰れない構造にする。
 - **HTML 台帳の併設**：図解の中に重要な説明語句がある場合は、直下に構造化リスト（`<ol>` / `<dl>`）を併設し、検索・コピー・スマホ閲覧時の可読性を確保する。
 
-## 6. Sidecar Workbench 接続契約（Phase 2 互換）
+## 6. Sidecar 接続契約
 
 成果物 HTML 自体には編集 UI・ツールバー・外部スクリプトを埋め込まず、将来の別立てローカルワークベンチが安全に読み書きできる次の 3 契約だけを標準出力に含める。
 
@@ -272,3 +272,5 @@ pre {
 }
 </script>
 ```
+
+`html-deck` は `schemaVersion: "2.0"` のマニフェストを使い、`irFormat`・`irElementId: "deck-ir"`・`irSha256`・`logicalSize`・`projection` を加えたうえで、`</body>` 直前に Deck IR 本体（`<script type="application/json" id="deck-ir">`）を置く。`irSha256` は Deck IR をキー昇順・UTF-8・区切り `,` `:` で JSON 化した文字列の SHA-256 で、`qa_check.py` が一致を検査する。両ブロックの JSON では `</` を `<\/` に、U+2028/U+2029 を `\u2028`/`\u2029` にエスケープする。v2.0 の HTML は `compile_deck.py` だけが書き出すため、手で書かない（[playbooks/html-deck.md](playbooks/html-deck.md)）。

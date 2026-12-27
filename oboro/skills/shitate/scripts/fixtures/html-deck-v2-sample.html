@@ -1,0 +1,2551 @@
+<!doctype html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>読取キャッシュ基盤 設計レビュー</title>
+<style>
+:root {
+  --container-max: 68rem;
+  --rail-width: 15.25rem;
+  --measure-prose: 42rem;
+  --gutter-page: clamp(1rem, 4vw, 3.25rem);
+  --space-xs: 0.5rem;
+  --space-sm: 0.875rem;
+  --space-md: 1.5rem;
+  --space-lg: 2.5rem;
+  --space-section: clamp(2.6rem, 5vw, 4.25rem);
+  --leading-body: 1.84;
+  --tracking-label: 0.08em;
+  --surface-page: #F7F7F5;
+  --surface-elevated: #FFFFFF;
+  --surface-subtle: #EFEFEB;
+  --surface-code: #F2F2EE;
+  --ink-primary: #111214;
+  --ink-secondary: #2E3138;
+  --ink-muted: #52565E;
+  --ink-inverse: #FFFFFF;
+  --accent: #C41E16;
+  --accent-soft: #FDF3F2;
+  --status-positive: #1F573C;
+  --status-positive-soft: #ECF5F0;
+  --status-caution: #8A3A12;
+  --status-caution-soft: #FBF1EB;
+  --border-subtle: #D2D4D8;
+  --border-strong: #111214;
+  --border-ink: #111214;
+  --radius: 0px;
+  --font-display: "Helvetica Neue", Arial, "Hiragino Kaku Gothic ProN", "Hiragino Sans", "BIZ UDPGothic", "Yu Gothic Medium", "Yu Gothic", sans-serif;
+  --font-body: "Hiragino Sans", "Hiragino Kaku Gothic ProN", "BIZ UDPGothic", "Yu Gothic Medium", "Yu Gothic", -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+  --font-mono: "SF Mono", "Menlo", "Monaco", "Consolas", "BIZ UDGothic", ui-monospace, monospace;
+}
+*, *::before, *::after { box-sizing: border-box; }
+html, body {
+  margin: 0;
+  padding: 0;
+  background: var(--surface-page);
+  color: var(--ink-primary);
+  font-family: var(--font-body);
+  line-break: strict;
+  word-break: normal;
+  overflow-wrap: anywhere;
+  hanging-punctuation: allow-end;
+  font-feature-settings: "palt" 0;
+}
+.deck-shell { max-width: 72rem; margin: 0 auto; padding: var(--space-md) var(--gutter-page) 6rem; display: flex; flex-direction: column; gap: var(--space-lg); }
+.slide { position: relative; background: var(--surface-elevated); border: 1px solid var(--border-subtle); }
+.slide-viewport { position: relative; width: 100%; aspect-ratio: 16 / 9; container-type: inline-size; overflow: hidden; }
+.slide-stage {
+  position: absolute; left: 0; top: 0; width: 1280px; height: 720px;
+  transform-origin: 0 0; transform: scale(var(--stage-scale, calc(100cqi / 1280px)));
+  background: var(--slide-bg, var(--surface-elevated)); overflow: hidden;
+}
+.node, .chrome {
+  position: absolute; left: calc(var(--x) * 1px); top: calc(var(--y) * 1px);
+  width: calc(var(--w) * 1px); height: calc(var(--h) * 1px);
+  z-index: var(--z, 1); transform: rotate(calc(var(--r, 0) * 1deg)); overflow: hidden; margin: 0;
+}
+.chrome-bar { background: var(--fill); }
+.b {
+  margin: 0; font-size: calc(var(--fs) * 1px); line-height: var(--lh); font-weight: var(--fw);
+  color: var(--ink); font-family: var(--ff); letter-spacing: calc(var(--tr, 0) * 1em);
+}
+.b + .b { margin-top: 0.45em; }
+h2.b, h3.b, .role-title .b, .role-coverTitle .b { font-feature-settings: "palt" 1; text-wrap: balance; }
+ul.b, ol.b { padding-left: 1.3em; }
+ul.b li + li, ol.b li + li { margin-top: 0.3em; }
+.b code { font-family: var(--font-mono); font-size: 0.92em; background: var(--surface-code); padding: 0 0.2em; }
+.b a { color: var(--accent); }
+.align-center .b { text-align: center; }
+.align-right .b { text-align: right; }
+.chrome-text { margin: 0; }
+.node-text, .node-kpi-card { display: flex; flex-direction: column; justify-content: var(--valign, flex-start); }
+.node > svg { display: block; width: 100%; height: 100%; }
+.node > svg.mobile-only { display: none; }
+.svg-text { font-family: var(--font-body); }
+.ledger { display: none; margin: 0.5rem 0 0; padding-left: 1.2em; }
+.kpi { height: 100%; display: flex; flex-direction: column; gap: 0.35rem; padding: 18px 20px; border-top: 3px solid var(--kpi-accent, var(--accent)); background: var(--surface-subtle); }
+.kpi-value { font-family: var(--font-display); font-weight: 700; color: var(--ink-primary); font-variant-numeric: tabular-nums; }
+.kpi-delta { font-family: var(--font-mono); color: var(--kpi-accent, var(--accent)); font-weight: 700; }
+.kpi-label { font-family: var(--font-mono); letter-spacing: var(--tracking-label); color: var(--ink-muted); }
+.table-wrap { width: 100%; height: 100%; overflow: hidden; }
+.table-wrap table { width: 100%; border-collapse: collapse; font-size: calc(var(--fs) * 1px); line-height: 1.5; color: var(--ink-secondary); }
+.table-wrap th, .table-wrap td { text-align: left; padding: 9px 12px; border-bottom: 1px solid var(--border-subtle); vertical-align: top; }
+.table-wrap th { font-family: var(--font-mono); font-size: 0.85em; color: var(--ink-muted); border-bottom: 2px solid var(--border-strong); }
+.table-wrap .num { text-align: right; font-variant-numeric: tabular-nums; }
+.table-wrap .center { text-align: center; }
+.node-image img { width: 100%; height: 100%; object-fit: contain; display: block; }
+.free-frame { position: absolute; inset: 0; }
+.slide-connectors { position: absolute; left: 0; top: 0; width: 1280px; height: 720px; pointer-events: none; z-index: 50; }
+.deck-controls {
+  position: fixed; left: 0; right: 0; bottom: 0; display: flex; align-items: center; justify-content: center; gap: 0.75rem;
+  padding: 0.55rem 1rem 0.8rem; background: var(--surface-elevated); border-top: 1px solid var(--border-subtle); font-family: var(--font-mono); z-index: 100;
+}
+.deck-controls button { font: inherit; font-size: 0.8125rem; padding: 0.35rem 0.8rem; background: var(--surface-subtle); color: var(--ink-primary); border: 1px solid var(--border-subtle); border-radius: var(--radius); cursor: pointer; }
+.deck-counter { font-size: 0.8125rem; color: var(--ink-secondary); white-space: nowrap; font-variant-numeric: tabular-nums; }
+.deck-progress { position: absolute; left: 0; right: 0; top: 0; height: 2px; background: var(--border-subtle); }
+.deck-progress > span { display: block; height: 100%; width: 0; background: var(--accent); }
+html.is-presenting .deck-shell { max-width: none; padding: 0; }
+html.is-presenting .slide { display: none; }
+html.is-presenting .slide.is-current { display: block; position: fixed; top: 50%; left: 50%; transform: translate(-50%, -50%); width: min(100vw, calc((100vh - 3.5rem) * 16 / 9)); border: none; }
+html.is-presenting.deck-js .slide.is-current [data-step][data-effect="appear"]:not(.step-on) { opacity: 0; visibility: hidden; }
+html.is-presenting.deck-js .slide.is-current .node[data-step][data-effect="emphasize"].step-on { outline: 3px solid var(--accent); outline-offset: 4px; }
+html.is-presenting.deck-js .slide.is-current g[data-step][data-effect="emphasize"].step-on > rect { stroke: var(--accent); stroke-width: 3px; }
+.step-hidden { opacity: 0.12; }
+.step-emph { outline: 3px solid var(--accent); outline-offset: 4px; }
+.presenter-view body { background: var(--surface-page); }
+.pv-grid { display: grid; grid-template-columns: 1.6fr 1fr; gap: 1rem; padding: 1rem; }
+.pv-side { display: flex; flex-direction: column; gap: 0.75rem; }
+.pv-meta { margin: 0; font-family: var(--font-mono); font-size: 1rem; color: var(--ink-primary); }
+.pv-notes { white-space: pre-wrap; font-size: 1.125rem; line-height: 1.7; color: var(--ink-primary); }
+.pv-cur .slide, .pv-next .slide { display: block; }
+html.sidecar-preview, html.sidecar-preview body { background: var(--surface-elevated); overflow: hidden; }
+html.sidecar-preview .deck-shell { max-width: none; padding: 0; gap: 0; }
+html.sidecar-preview .slide { border: none; }
+html.sidecar-preview .slide-viewport { width: 1280px; height: 720px; aspect-ratio: auto; }
+html.sidecar-preview .slide-stage { transform: none; }
+@media screen and (max-width: 768px) {
+  .deck-shell { padding: var(--space-sm) var(--gutter-page) var(--space-lg); gap: var(--space-md); }
+  .slide-viewport { aspect-ratio: auto; container-type: normal; overflow: visible; }
+  .slide-stage { position: static; transform: none; width: auto; height: auto; display: flex; flex-direction: column; gap: 14px; padding: 20px 18px 22px; overflow: visible; }
+  .slide-stage > .node { position: static; width: auto; height: auto; order: var(--order); transform: none; overflow: visible; }
+  .slide-stage > .chrome, .slide-connectors { display: none; }
+  .b { font-size: clamp(12px, calc(var(--fs) * 0.62px + 4.6px), 34px); }
+  .node > svg { height: auto; }
+  .node > svg.desktop-only { display: none; }
+  .node > svg.mobile-only { display: block; }
+  .ledger { display: block; font-size: 0.875rem; line-height: 1.6; color: var(--ink-secondary); }
+  .node-group.stack { display: flex; flex-direction: column; gap: 12px; }
+  .node-group.stack > .node { position: static; width: auto; height: auto; transform: none; overflow: visible; }
+  .node-group.free { aspect-ratio: var(--ar); container-type: inline-size; }
+  .free-frame { width: calc(var(--w) * 1px); height: calc(var(--h) * 1px); transform-origin: 0 0; transform: scale(calc(100cqi / (var(--w) * 1px))); }
+  .kpi { height: auto; }
+  .kpi-value { font-size: clamp(26px, 8vw, 34px) !important; }
+  .table-wrap { height: auto; overflow-x: auto; }
+  .table-wrap table { font-size: 0.875rem; }
+  .table-wrap[data-mobile="stack-cards"] thead, .table-wrap[data-mobile="stack-cards"] colgroup { display: none; }
+  .table-wrap[data-mobile="stack-cards"] table, .table-wrap[data-mobile="stack-cards"] tbody { display: block; }
+  .table-wrap[data-mobile="stack-cards"] tr { display: block; padding: 8px 0; border-bottom: 1px solid var(--border-subtle); }
+  .table-wrap[data-mobile="stack-cards"] td { display: grid; grid-template-columns: 7.5em 1fr; gap: 8px; border: none; padding: 4px 0; text-align: left; }
+  .table-wrap[data-mobile="stack-cards"] td::before { content: attr(data-label); font-family: var(--font-mono); font-size: 0.8125rem; color: var(--ink-muted); }
+  .node-image img { height: auto; }
+  .deck-controls { position: static; flex-wrap: wrap; gap: var(--space-xs); }
+  html.is-presenting .slide.is-current { position: static; transform: none; width: auto; }
+}
+@page { size: A4 landscape; margin: 0; }
+@media print {
+  html, body { margin: 0; padding: 0; background: var(--surface-elevated); print-color-adjust: exact; -webkit-print-color-adjust: exact; }
+  .deck-shell { max-width: none; margin: 0; padding: 0; gap: 0; display: block; }
+  .deck-controls, .no-print { display: none !important; }
+  .slide, html.is-presenting .slide, html.is-presenting .slide.is-current {
+    display: flex !important; align-items: center; justify-content: center; position: static; transform: none;
+    width: 297mm; height: 209.5mm; margin: 0; border: none; overflow: hidden;
+    break-after: page; page-break-after: always; break-inside: avoid; page-break-inside: avoid;
+  }
+  .slide:last-of-type { break-after: auto; page-break-after: auto; }
+  .slide-viewport { width: 281mm; height: 158.06mm; aspect-ratio: auto; container-type: normal; flex: none; }
+  .slide-stage { transform: scale(0.829724); }
+  [data-step] { opacity: 1 !important; visibility: visible !important; }
+  .ledger { display: none; }
+}
+</style>
+</head>
+<body>
+<article class="doc-shell deck-shell" data-doc-type="html-deck" data-theme="swiss-technical" data-ir-version="2.0">
+<section class="slide" id="sec-01" data-section-id="sec-01" data-slide-id="sl_01" data-slide-index="1" data-layout-id="ly_cover"><div class="slide-viewport"><div class="slide-stage" style="--slide-bg: var(--surface-elevated)"><div class="chrome chrome-bar" data-chrome-id="top-rule" aria-hidden="true" style="--x: 0; --y: 0; --w: 1280; --h: 4; --fill: var(--border-ink)"></div><div class="node node-text role-kicker" data-node-id="nd_kicker01" data-node-kind="text" data-slot-id="kicker" style="--x: 56; --y: 196; --w: 1168; --h: 24; --z: 1; --order: 1"><p class="b" style="--fs: 13; --lh: 1.4; --fw: 700; --ink: var(--accent); --ff: var(--font-mono); --tr: 0.08">ARCHITECTURE REVIEW · 01</p></div><div class="node node-text role-coverTitle" data-node-id="nd_title01" data-node-kind="text" data-slot-id="title" style="--x: 56; --y: 232; --w: 1168; --h: 132; --z: 1; --order: 2"><p class="b" style="--fs: 46; --lh: 1.24; --fw: 700; --ink: var(--ink-primary); --ff: var(--font-display)">読取キャッシュ基盤の 3 段階設計</p></div><div class="node node-text role-lead" data-node-id="nd_lead01" data-node-kind="text" data-slot-id="lead" style="--x: 56; --y: 384; --w: 1000; --h: 84; --z: 1; --order: 3"><p class="b" style="--fs: 18; --lh: 1.55; --fw: 400; --ink: var(--ink-secondary); --ff: var(--font-body)">API p95 応答時間を 120ms 以内に収める構成と、運用リスクへの対策を共有します。</p></div><div class="node node-text role-meta" data-node-id="nd_meta01" data-node-kind="text" data-slot-id="meta" style="--x: 56; --y: 560; --w: 1168; --h: 28; --z: 1; --order: 4"><p class="b" style="--fs: 13; --lh: 1.4; --fw: 400; --ink: var(--ink-muted); --ff: var(--font-mono)">バックエンド基盤チーム · 2026-12-24 · v3</p></div></div></div></section>
+<section class="slide" id="sec-02" data-section-id="sec-02" data-slide-id="sl_02" data-slide-index="2" data-layout-id="ly_kpi_strip"><div class="slide-viewport"><div class="slide-stage" style="--slide-bg: var(--surface-elevated)"><div class="chrome chrome-bar" data-chrome-id="top-rule" aria-hidden="true" style="--x: 0; --y: 0; --w: 1280; --h: 4; --fill: var(--border-ink)"></div><div class="chrome chrome-bar" data-chrome-id="footer-rule" aria-hidden="true" style="--x: 56; --y: 664; --w: 1168; --h: 1; --fill: var(--border-subtle)"></div><div class="chrome" data-chrome-id="footer-left" style="--x: 56; --y: 674; --w: 840; --h: 24"><p class="chrome-text b" style="--fs: 13; --lh: 1.4; --fw: 400; --ink: var(--ink-muted); --ff: var(--font-mono)">数値制約</p></div><div class="chrome align-right" data-chrome-id="footer-page" style="--x: 1064; --y: 674; --w: 160; --h: 24"><p class="chrome-text b" style="--fs: 13; --lh: 1.4; --fw: 400; --ink: var(--ink-muted); --ff: var(--font-mono)">02 / 06</p></div><div class="node node-text role-kicker" data-node-id="nd_kicker02" data-node-kind="text" data-slot-id="kicker" style="--x: 56; --y: 40; --w: 1168; --h: 20; --z: 1; --order: 1"><p class="b" style="--fs: 13; --lh: 1.4; --fw: 700; --ink: var(--accent); --ff: var(--font-mono); --tr: 0.08">TARGETS &amp; BUDGETS · 02</p></div><div class="node node-text role-title" data-node-id="nd_title02" data-node-kind="text" data-slot-id="title" style="--x: 56; --y: 66; --w: 1168; --h: 48; --z: 1; --order: 2"><p class="b" style="--fs: 32; --lh: 1.3; --fw: 700; --ink: var(--ink-primary); --ff: var(--font-display)">3 つの数値制約で読取経路を設計する</p></div><div class="node node-kpi-card" data-node-id="nd_kpi_p95" data-node-kind="kpi-card" data-slot-id="kpis" style="--x: 56; --y: 150; --w: 373.33; --h: 290; --z: 1; --order: 3; --kpi-accent: var(--accent)"><div class="kpi"><p class="kpi-label b" style="--fs: 13; --lh: 1.4; --fw: 400; --ink: var(--ink-muted); --ff: var(--font-mono)">P95 LATENCY</p><p class="kpi-value" style="font-size: 44px; line-height: 1.1; margin: 0">120ms</p><p class="kpi-delta b" style="--fs: 13; --lh: 1.4; --fw: 400; --ink: var(--ink-muted); --ff: var(--font-mono)">目標上限</p><p class="kpi-desc b" style="--fs: 15.3; --lh: 1.65; --fw: 400; --ink: var(--ink-secondary); --ff: var(--font-body)">読取 API 応答の上限目標</p></div></div><div class="node node-kpi-card" data-node-id="nd_kpi_edge" data-node-kind="kpi-card" data-slot-id="kpis" style="--x: 453.33; --y: 150; --w: 373.33; --h: 290; --z: 1; --order: 4; --kpi-accent: var(--status-positive)"><div class="kpi"><p class="kpi-label b" style="--fs: 13; --lh: 1.4; --fw: 400; --ink: var(--ink-muted); --ff: var(--font-mono)">EDGE MEMORY</p><p class="kpi-value" style="font-size: 44px; line-height: 1.1; margin: 0">200KB</p><p class="kpi-delta b" style="--fs: 13; --lh: 1.4; --fw: 400; --ink: var(--ink-muted); --ff: var(--font-mono)">上限</p><p class="kpi-desc b" style="--fs: 15.3; --lh: 1.65; --fw: 400; --ink: var(--ink-secondary); --ff: var(--font-body)">TTL 30 秒のインメモリ上限</p></div></div><div class="node node-kpi-card" data-node-id="nd_kpi_jitter" data-node-kind="kpi-card" data-slot-id="kpis" style="--x: 850.67; --y: 150; --w: 373.33; --h: 290; --z: 1; --order: 5; --kpi-accent: var(--status-caution)"><div class="kpi"><p class="kpi-label b" style="--fs: 13; --lh: 1.4; --fw: 400; --ink: var(--ink-muted); --ff: var(--font-mono)">TTL JITTER</p><p class="kpi-value" style="font-size: 44px; line-height: 1.1; margin: 0">±10%</p><p class="kpi-delta b" style="--fs: 13; --lh: 1.4; --fw: 400; --ink: var(--ink-muted); --ff: var(--font-mono)">分散</p><p class="kpi-desc b" style="--fs: 15.3; --lh: 1.65; --fw: 400; --ink: var(--ink-secondary); --ff: var(--font-body)">同時失効による集中を分散</p></div></div><div class="node node-text role-note" data-node-id="nd_note02" data-node-kind="text" data-slot-id="note" style="--x: 56; --y: 468; --w: 1168; --h: 164; --z: 1; --order: 6"><p class="b" style="--fs: 13; --lh: 1.4; --fw: 400; --ink: var(--ink-muted); --ff: var(--font-mono)">3 指標はすべて本番計測値（2026-12 第 2 週）を基準にした。目標を超えた場合は Redis 層の TTL を先に見直す。</p></div></div></div></section>
+<section class="slide" id="sec-03" data-section-id="sec-03" data-slide-id="sl_03" data-slide-index="3" data-layout-id="ly_visual_split"><div class="slide-viewport"><div class="slide-stage" style="--slide-bg: var(--surface-elevated)"><div class="chrome chrome-bar" data-chrome-id="top-rule" aria-hidden="true" style="--x: 0; --y: 0; --w: 1280; --h: 4; --fill: var(--border-ink)"></div><div class="chrome chrome-bar" data-chrome-id="footer-rule" aria-hidden="true" style="--x: 56; --y: 664; --w: 1168; --h: 1; --fill: var(--border-subtle)"></div><div class="chrome" data-chrome-id="footer-left" style="--x: 56; --y: 674; --w: 840; --h: 24"><p class="chrome-text b" style="--fs: 13; --lh: 1.4; --fw: 400; --ink: var(--ink-muted); --ff: var(--font-mono)">3 段階読取構成</p></div><div class="chrome align-right" data-chrome-id="footer-page" style="--x: 1064; --y: 674; --w: 160; --h: 24"><p class="chrome-text b" style="--fs: 13; --lh: 1.4; --fw: 400; --ink: var(--ink-muted); --ff: var(--font-mono)">03 / 06</p></div><div class="node node-text role-kicker" data-node-id="nd_kicker03" data-node-kind="text" data-slot-id="kicker" style="--x: 56; --y: 40; --w: 1168; --h: 20; --z: 1; --order: 1"><p class="b" style="--fs: 13; --lh: 1.4; --fw: 700; --ink: var(--accent); --ff: var(--font-mono); --tr: 0.08">READ FLOW · 03</p></div><div class="node node-text role-title" data-node-id="nd_title03" data-node-kind="text" data-slot-id="title" style="--x: 56; --y: 66; --w: 1168; --h: 48; --z: 1; --order: 2"><p class="b" style="--fs: 32; --lh: 1.3; --fw: 700; --ink: var(--ink-primary); --ff: var(--font-display)">Edge → Redis → PostgreSQL の 3 段吸収</p></div><div class="node node-diagram-frame" data-node-id="nd_diag03" data-node-kind="diagram-frame" data-slot-id="visual" style="--x: 56; --y: 140; --w: 680; --h: 492; --z: 2; --order: 3"><svg class="diagram" viewBox="0 0 680 492" role="img" aria-label="Edge メモリで cache miss になった読取は Redis 共有へ進む。 Redis でも miss のときだけ PostgreSQL リードレプリカへ問い合わせる。"><rect class="frame-bg" x="0.5" y="0.5" width="679" height="491" style="fill: var(--surface-subtle); stroke: var(--border-subtle); stroke-width: 1"/><g data-node-id="nd_box_edge" data-node-kind="shape"><rect x="40" y="28" width="600" height="104" rx="0" style="fill: var(--surface-elevated); stroke: var(--border-strong); stroke-width: 1.5"/><text class="svg-text" text-anchor="middle"><tspan x="340" y="76.3" style="font-size: 15px; font-weight: 700; fill: var(--ink-primary); font-family: var(--font-body)">1. Edge メモリ（TTL 30 秒 / 上限 200KB）</tspan><tspan x="340" y="94.81" style="font-size: 13px; font-weight: 400; fill: var(--ink-muted); font-family: var(--font-mono)">最前段でホットキーを吸収</tspan></text></g><g data-node-id="nd_box_redis" data-node-kind="shape" data-step="2" data-effect="emphasize"><rect x="40" y="192" width="600" height="104" rx="0" style="fill: var(--surface-elevated); stroke: var(--accent); stroke-width: 1.5"/><text class="svg-text" text-anchor="middle"><tspan x="340" y="240.3" style="font-size: 15px; font-weight: 700; fill: var(--ink-primary); font-family: var(--font-body)">2. Redis 共有（TTL 10 分 / 非同期無効化）</tspan><tspan x="340" y="258.81" style="font-size: 13px; font-weight: 400; fill: var(--ink-muted); font-family: var(--font-mono)">インスタンス間の重複取得を抑制</tspan></text></g><g data-node-id="nd_box_db" data-node-kind="shape"><rect x="40" y="356" width="600" height="104" rx="0" style="fill: var(--surface-elevated); stroke: var(--border-strong); stroke-width: 1.5"/><text class="svg-text" text-anchor="middle"><tspan x="340" y="404.3" style="font-size: 15px; font-weight: 700; fill: var(--ink-primary); font-family: var(--font-body)">3. PostgreSQL リードレプリカ</tspan><tspan x="340" y="422.81" style="font-size: 13px; font-weight: 400; fill: var(--ink-muted); font-family: var(--font-mono)">未ヒット時だけ問い合わせる</tspan></text></g><g class="connector" data-connector-id="cn_edge_redis"><defs><marker id="cn-nd_diag03-cn_edge_redis-end" viewBox="0 0 10 10" refX="10" refY="5" markerWidth="8" markerHeight="8" orient="auto"><path d="M0,0 L10,5 L0,10 z" style="fill: var(--accent)"/></marker></defs><path d="M340,132 L340,192" style="fill: none; stroke: var(--accent); stroke-width: 2" marker-end="url(#cn-nd_diag03-cn_edge_redis-end)"/><g class="cn-label"><rect x="348" y="150.5" width="103.79" height="23" style="fill: var(--surface-elevated); stroke: none"/><text class="svg-text" x="354" y="166.68" style="font-size: 13px; font-family: var(--font-mono); fill: var(--ink-secondary)">cache miss</text></g></g><g class="connector" data-connector-id="cn_redis_db"><defs><marker id="cn-nd_diag03-cn_redis_db-end" viewBox="0 0 10 10" refX="10" refY="5" markerWidth="8" markerHeight="8" orient="auto"><path d="M0,0 L10,5 L0,10 z" style="fill: var(--border-strong)"/></marker></defs><path d="M340,296 L340,356" style="fill: none; stroke: var(--border-strong); stroke-width: 2; stroke-dasharray: 7 5" marker-end="url(#cn-nd_diag03-cn_redis_db-end)"/><g class="cn-label"><rect x="348" y="314.5" width="60.89" height="23" style="fill: var(--surface-elevated); stroke: none"/><text class="svg-text" x="354" y="330.68" style="font-size: 13px; font-family: var(--font-mono); fill: var(--ink-secondary)">miss</text></g></g></svg><ul class="ledger"><li>Edge メモリで cache miss になった読取は Redis 共有へ進む。</li><li>Redis でも miss のときだけ PostgreSQL リードレプリカへ問い合わせる。</li></ul></div><div class="node node-text role-body" data-node-id="nd_bullets03" data-node-kind="text" data-slot-id="body" style="--x: 768; --y: 306.23; --w: 456; --h: 159.55; --z: 3; --order: 4"><ul class="b" style="--fs: 17; --lh: 1.65; --fw: 400; --ink: var(--ink-secondary); --ff: var(--font-body)"><li data-item-id="li_01" data-step="1" data-effect="appear"><strong>Edge 層</strong>: 200KB 以下の頻繁な応答を 30 秒間返す。</li><li data-item-id="li_02" data-step="2" data-effect="appear"><strong>Redis 層</strong>: 10 分間共有し、更新イベントで非同期無効化する。</li><li data-item-id="li_03" data-step="3" data-effect="appear"><strong>DB 層</strong>: 未ヒット時だけリードレプリカへ流す。</li></ul></div></div></div></section>
+<section class="slide" id="sec-04" data-section-id="sec-04" data-slide-id="sl_04" data-slide-index="4" data-layout-id="ly_data_chart"><div class="slide-viewport"><div class="slide-stage" style="--slide-bg: var(--surface-elevated)"><div class="chrome chrome-bar" data-chrome-id="top-rule" aria-hidden="true" style="--x: 0; --y: 0; --w: 1280; --h: 4; --fill: var(--border-ink)"></div><div class="chrome chrome-bar" data-chrome-id="footer-rule" aria-hidden="true" style="--x: 56; --y: 664; --w: 1168; --h: 1; --fill: var(--border-subtle)"></div><div class="chrome" data-chrome-id="footer-left" style="--x: 56; --y: 674; --w: 840; --h: 24"><p class="chrome-text b" style="--fs: 13; --lh: 1.4; --fw: 400; --ink: var(--ink-muted); --ff: var(--font-mono)">応答時間</p></div><div class="chrome align-right" data-chrome-id="footer-page" style="--x: 1064; --y: 674; --w: 160; --h: 24"><p class="chrome-text b" style="--fs: 13; --lh: 1.4; --fw: 400; --ink: var(--ink-muted); --ff: var(--font-mono)">04 / 06</p></div><div class="node node-text role-kicker" data-node-id="nd_kicker04" data-node-kind="text" data-slot-id="kicker" style="--x: 56; --y: 40; --w: 1168; --h: 20; --z: 1; --order: 1"><p class="b" style="--fs: 13; --lh: 1.4; --fw: 700; --ink: var(--accent); --ff: var(--font-mono); --tr: 0.08">MEASURED LATENCY · 04</p></div><div class="node node-text role-title" data-node-id="nd_title04" data-node-kind="text" data-slot-id="title" style="--x: 56; --y: 66; --w: 1168; --h: 48; --z: 1; --order: 2"><p class="b" style="--fs: 32; --lh: 1.3; --fw: 700; --ink: var(--ink-primary); --ff: var(--font-display)">p95 は Edge で 14ms、DB 直読は目標を超える</p></div><div class="node node-text role-body" data-node-id="nd_take04" data-node-kind="text" data-slot-id="takeaway" style="--x: 904; --y: 310.05; --w: 320; --h: 151.9; --z: 1; --order: 4"><p class="b" style="--fs: 17; --lh: 1.65; --fw: 400; --ink: var(--ink-secondary); --ff: var(--font-body)">DB 直読の 142ms は目標 120ms を 22ms 超える。</p><p class="b" style="--fs: 17; --lh: 1.65; --fw: 400; --ink: var(--ink-secondary); --ff: var(--font-body)">Redis 層のヒット率を 92% 以上に保てば、全体 p95 は 120ms 以内に収まる。</p></div><div class="node node-chart" data-node-id="nd_chart_latency" data-node-kind="chart" data-slot-id="chart" style="--x: 56; --y: 140; --w: 816; --h: 492; --z: 2; --order: 3"><svg class="desktop-only" viewBox="0 0 816 492" role="img" aria-label="キャッシュ層別の p95 応答時間 (ms)"><text class="svg-text chart-title" x="0" y="23" text-anchor="start" style="font-size: 15px; font-weight: 700; fill: var(--ink-primary); font-family: var(--font-body)">キャッシュ層別の p95 応答時間 (ms)</text><line x1="134.97" y1="41" x2="134.97" y2="465" style="stroke: var(--border-subtle); stroke-width: 1"/><text class="svg-text chart-tick" x="134.97" y="486" text-anchor="middle" style="font-size: 13px; font-weight: 400; fill: var(--ink-muted); font-family: var(--font-body)">0ms</text><line x1="299.08" y1="41" x2="299.08" y2="465" style="stroke: var(--border-subtle); stroke-width: 1"/><text class="svg-text chart-tick" x="299.08" y="486" text-anchor="middle" style="font-size: 13px; font-weight: 400; fill: var(--ink-muted); font-family: var(--font-body)">50ms</text><line x1="463.19" y1="41" x2="463.19" y2="465" style="stroke: var(--border-subtle); stroke-width: 1"/><text class="svg-text chart-tick" x="463.19" y="486" text-anchor="middle" style="font-size: 13px; font-weight: 400; fill: var(--ink-muted); font-family: var(--font-body)">100ms</text><line x1="627.3" y1="41" x2="627.3" y2="465" style="stroke: var(--border-subtle); stroke-width: 1"/><text class="svg-text chart-tick" x="627.3" y="486" text-anchor="middle" style="font-size: 13px; font-weight: 400; fill: var(--ink-muted); font-family: var(--font-body)">150ms</text><line x1="791.41" y1="41" x2="791.41" y2="465" style="stroke: var(--border-subtle); stroke-width: 1"/><text class="svg-text chart-tick" x="791.41" y="486" text-anchor="middle" style="font-size: 13px; font-weight: 400; fill: var(--ink-muted); font-family: var(--font-body)">200ms</text><line x1="134.97" y1="41" x2="134.97" y2="465" style="stroke: var(--border-strong); stroke-width: 1.5"/><text class="svg-text chart-cat" x="124.97" y="116.22" text-anchor="end" style="font-size: 13px; font-weight: 400; fill: var(--ink-secondary); font-family: var(--font-body)">Edge メモリ</text><text class="svg-text chart-cat" x="124.97" y="257.55" text-anchor="end" style="font-size: 13px; font-weight: 400; fill: var(--ink-secondary); font-family: var(--font-body)">Redis 共有</text><text class="svg-text chart-cat" x="124.97" y="398.88" text-anchor="end" style="font-size: 13px; font-weight: 400; fill: var(--ink-secondary); font-family: var(--font-body)">PostgreSQL 直読</text><rect x="134.97" y="62.2" width="45.95" height="96.93" style="fill: var(--accent); stroke: var(--accent); stroke-width: 1"/><text class="svg-text chart-data-label" x="186.92" y="116.22" text-anchor="start" style="font-size: 13px; font-weight: 700; fill: var(--ink-primary); font-family: var(--font-body)">14ms</text><rect x="134.97" y="203.53" width="124.72" height="96.93" style="fill: var(--accent); stroke: var(--accent); stroke-width: 1"/><text class="svg-text chart-data-label" x="265.7" y="257.55" text-anchor="start" style="font-size: 13px; font-weight: 700; fill: var(--ink-primary); font-family: var(--font-body)">38ms</text><rect x="134.97" y="344.87" width="466.07" height="96.93" style="fill: var(--accent); stroke: var(--accent); stroke-width: 1"/><text class="svg-text chart-data-label" x="607.04" y="398.88" text-anchor="start" style="font-size: 13px; font-weight: 700; fill: var(--ink-primary); font-family: var(--font-body)">142ms</text><line x1="528.83" y1="37" x2="528.83" y2="465" style="stroke: var(--status-caution); stroke-width: 2; stroke-dasharray: 6 4"/><text class="svg-text chart-threshold" x="534.83" y="54" text-anchor="start" style="font-size: 13px; font-weight: 700; fill: var(--status-caution); font-family: var(--font-body)">目標上限 120ms</text></svg><svg class="mobile-only" viewBox="0 0 340 266.5" role="img" aria-label="キャッシュ層別の p95 応答時間 (ms)"><text class="svg-text chart-title" x="0" y="23" text-anchor="start" style="font-size: 15px; font-weight: 700; fill: var(--ink-primary); font-family: var(--font-body)">キャッシュ層別の p95 応答時間 (ms)</text><line x1="134.97" y1="41" x2="134.97" y2="239.5" style="stroke: var(--border-subtle); stroke-width: 1"/><text class="svg-text chart-tick" x="134.97" y="260.5" text-anchor="middle" style="font-size: 13px; font-weight: 400; fill: var(--ink-muted); font-family: var(--font-body)">0ms</text><line x1="180.08" y1="41" x2="180.08" y2="239.5" style="stroke: var(--border-subtle); stroke-width: 1"/><text class="svg-text chart-tick" x="180.08" y="260.5" text-anchor="middle" style="font-size: 13px; font-weight: 400; fill: var(--ink-muted); font-family: var(--font-body)">50ms</text><line x1="225.19" y1="41" x2="225.19" y2="239.5" style="stroke: var(--border-subtle); stroke-width: 1"/><text class="svg-text chart-tick" x="225.19" y="260.5" text-anchor="middle" style="font-size: 13px; font-weight: 400; fill: var(--ink-muted); font-family: var(--font-body)">100ms</text><line x1="270.3" y1="41" x2="270.3" y2="239.5" style="stroke: var(--border-subtle); stroke-width: 1"/><text class="svg-text chart-tick" x="270.3" y="260.5" text-anchor="middle" style="font-size: 13px; font-weight: 400; fill: var(--ink-muted); font-family: var(--font-body)">150ms</text><line x1="315.41" y1="41" x2="315.41" y2="239.5" style="stroke: var(--border-subtle); stroke-width: 1"/><text class="svg-text chart-tick" x="315.41" y="260.5" text-anchor="middle" style="font-size: 13px; font-weight: 400; fill: var(--ink-muted); font-family: var(--font-body)">200ms</text><line x1="134.97" y1="41" x2="134.97" y2="239.5" style="stroke: var(--border-strong); stroke-width: 1.5"/><text class="svg-text chart-cat" x="124.97" y="78.63" text-anchor="end" style="font-size: 13px; font-weight: 400; fill: var(--ink-secondary); font-family: var(--font-body)">Edge メモリ</text><text class="svg-text chart-cat" x="124.97" y="144.8" text-anchor="end" style="font-size: 13px; font-weight: 400; fill: var(--ink-secondary); font-family: var(--font-body)">Redis 共有</text><text class="svg-text chart-cat" x="124.97" y="210.97" text-anchor="end" style="font-size: 13px; font-weight: 400; fill: var(--ink-secondary); font-family: var(--font-body)">PostgreSQL 直読</text><rect x="134.97" y="50.92" width="12.63" height="44.32" style="fill: var(--accent); stroke: var(--accent); stroke-width: 1"/><text class="svg-text chart-data-label" x="153.6" y="78.63" text-anchor="start" style="font-size: 13px; font-weight: 700; fill: var(--ink-primary); font-family: var(--font-body)">14ms</text><rect x="134.97" y="117.09" width="34.28" height="44.32" style="fill: var(--accent); stroke: var(--accent); stroke-width: 1"/><text class="svg-text chart-data-label" x="175.26" y="144.8" text-anchor="start" style="font-size: 13px; font-weight: 700; fill: var(--ink-primary); font-family: var(--font-body)">38ms</text><rect x="134.97" y="183.26" width="128.11" height="44.32" style="fill: var(--accent); stroke: var(--accent); stroke-width: 1"/><text class="svg-text chart-data-label" x="269.08" y="210.97" text-anchor="start" style="font-size: 13px; font-weight: 700; fill: var(--ink-primary); font-family: var(--font-body)">142ms</text><line x1="243.23" y1="37" x2="243.23" y2="239.5" style="stroke: var(--status-caution); stroke-width: 2; stroke-dasharray: 6 4"/><text class="svg-text chart-threshold" x="237.23" y="54" text-anchor="end" style="font-size: 13px; font-weight: 700; fill: var(--status-caution); font-family: var(--font-body)">目標上限 120ms</text></svg></div></div></div></section>
+<section class="slide" id="sec-05" data-section-id="sec-05" data-slide-id="sl_05" data-slide-index="5" data-layout-id="ly_table_matrix"><div class="slide-viewport"><div class="slide-stage" style="--slide-bg: var(--surface-elevated)"><div class="chrome chrome-bar" data-chrome-id="top-rule" aria-hidden="true" style="--x: 0; --y: 0; --w: 1280; --h: 4; --fill: var(--border-ink)"></div><div class="chrome chrome-bar" data-chrome-id="footer-rule" aria-hidden="true" style="--x: 56; --y: 664; --w: 1168; --h: 1; --fill: var(--border-subtle)"></div><div class="chrome" data-chrome-id="footer-left" style="--x: 56; --y: 674; --w: 840; --h: 24"><p class="chrome-text b" style="--fs: 13; --lh: 1.4; --fw: 400; --ink: var(--ink-muted); --ff: var(--font-mono)">運用リスク</p></div><div class="chrome align-right" data-chrome-id="footer-page" style="--x: 1064; --y: 674; --w: 160; --h: 24"><p class="chrome-text b" style="--fs: 13; --lh: 1.4; --fw: 400; --ink: var(--ink-muted); --ff: var(--font-mono)">05 / 06</p></div><div class="node node-text role-kicker" data-node-id="nd_kicker05" data-node-kind="text" data-slot-id="kicker" style="--x: 56; --y: 40; --w: 1168; --h: 20; --z: 1; --order: 1"><p class="b" style="--fs: 13; --lh: 1.4; --fw: 700; --ink: var(--accent); --ff: var(--font-mono); --tr: 0.08">RISK MATRIX · 05</p></div><div class="node node-text role-title" data-node-id="nd_title05" data-node-kind="text" data-slot-id="title" style="--x: 56; --y: 66; --w: 1168; --h: 48; --z: 1; --order: 2"><p class="b" style="--fs: 32; --lh: 1.3; --fw: 700; --ink: var(--ink-primary); --ff: var(--font-display)">運用リスク 3 点と対策の優先度</p></div><div class="node node-text role-note" data-node-id="nd_note05" data-node-kind="text" data-slot-id="note" style="--x: 56; --y: 564; --w: 1168; --h: 68; --z: 1; --order: 4"><p class="b" style="--fs: 13; --lh: 1.4; --fw: 400; --ink: var(--ink-muted); --ff: var(--font-mono)">発生確率は 2026 年の障害記録 42 件から算出した。</p></div><div class="node node-table" data-node-id="nd_table05" data-node-kind="table" data-slot-id="table" style="--x: 56; --y: 140; --w: 1168; --h: 404; --z: 2; --order: 3; --fs: 15"><div class="table-wrap" data-mobile="stack-cards"><table><colgroup><col style="width: 30%"><col style="width: 40%"><col style="width: 12%"><col style="width: 18%"></colgroup><thead><tr><th class="" scope="col">リスク</th><th class="" scope="col">影響</th><th class="num" scope="col">発生確率</th><th class="" scope="col">対策</th></tr></thead><tbody><tr><td class="" data-label="リスク">同時失効の集中</td><td class="" data-label="影響">DB への読取が一時的に 8 倍になる</td><td class="num" data-label="発生確率">15%</td><td class="" data-label="対策">TTL ジッタ ±10%</td></tr><tr><td class="" data-label="リスク">Redis 障害</td><td class="" data-label="影響">全読取が DB 直読になる</td><td class="num" data-label="発生確率">3%</td><td class="" data-label="対策">Edge 延長モード</td></tr><tr><td class="" data-label="リスク">無効化イベント遅延</td><td class="" data-label="影響">最大 10 分古い値を返す</td><td class="num" data-label="発生確率">8%</td><td class="" data-label="対策">版番号付きキー</td></tr></tbody></table></div></div></div></div></section>
+<section class="slide" id="sec-06" data-section-id="sec-06" data-slide-id="sl_06" data-slide-index="6" data-layout-id="ly_two_column"><div class="slide-viewport"><div class="slide-stage" style="--slide-bg: var(--surface-elevated)"><div class="chrome chrome-bar" data-chrome-id="top-rule" aria-hidden="true" style="--x: 0; --y: 0; --w: 1280; --h: 4; --fill: var(--border-ink)"></div><div class="chrome chrome-bar" data-chrome-id="footer-rule" aria-hidden="true" style="--x: 56; --y: 664; --w: 1168; --h: 1; --fill: var(--border-subtle)"></div><div class="chrome" data-chrome-id="footer-left" style="--x: 56; --y: 674; --w: 840; --h: 24"><p class="chrome-text b" style="--fs: 13; --lh: 1.4; --fw: 400; --ink: var(--ink-muted); --ff: var(--font-mono)">次の検証</p></div><div class="chrome align-right" data-chrome-id="footer-page" style="--x: 1064; --y: 674; --w: 160; --h: 24"><p class="chrome-text b" style="--fs: 13; --lh: 1.4; --fw: 400; --ink: var(--ink-muted); --ff: var(--font-mono)">06 / 06</p></div><div class="node node-text role-kicker" data-node-id="nd_kicker06" data-node-kind="text" data-slot-id="kicker" style="--x: 56; --y: 40; --w: 1168; --h: 20; --z: 1; --order: 1"><p class="b" style="--fs: 13; --lh: 1.4; --fw: 700; --ink: var(--accent); --ff: var(--font-mono); --tr: 0.08">NEXT ACTIONS · 06</p></div><div class="node node-text role-title" data-node-id="nd_title06" data-node-kind="text" data-slot-id="title" style="--x: 56; --y: 66; --w: 1168; --h: 48; --z: 1; --order: 2"><p class="b" style="--fs: 32; --lh: 1.3; --fw: 700; --ink: var(--ink-primary); --ff: var(--font-display)">来週までに 2 つの負荷試験で前提を確かめる</p></div><div class="node node-text role-primary" data-node-id="nd_prim06" data-node-kind="text" data-slot-id="primary" style="--x: 56; --y: 140; --w: 568; --h: 492; --z: 1; --order: 3"><h2 class="b" style="--fs: 15; --lh: 1.35; --fw: 700; --ink: var(--ink-primary); --ff: var(--font-body)">試験 A: 同時失効</h2><ul class="b" style="--fs: 17; --lh: 1.65; --fw: 400; --ink: var(--ink-secondary); --ff: var(--font-body)"><li data-item-id="li_a1">10 万キーを同時に失効させ、DB の QPS を測る。</li><li data-item-id="li_a2">合格条件: DB QPS が平常時の 3 倍以内。</li></ul></div><div class="node node-text role-secondary" data-node-id="nd_sec06" data-node-kind="text" data-slot-id="secondary" style="--x: 656; --y: 140; --w: 568; --h: 492; --z: 1; --order: 4"><h2 class="b" style="--fs: 15; --lh: 1.35; --fw: 700; --ink: var(--ink-primary); --ff: var(--font-body)">試験 B: Redis 停止</h2><ul class="b" style="--fs: 17; --lh: 1.65; --fw: 400; --ink: var(--ink-secondary); --ff: var(--font-body)"><li data-item-id="li_b1">Redis を 5 分止め、Edge 延長モードの p95 を測る。</li><li data-item-id="li_b2">合格条件: p95 が 180ms 以内。</li></ul></div></div></div></section>
+</article>
+<nav class="deck-controls no-print" aria-label="スライド操作"><div class="deck-progress"><span></span></div><button type="button" data-deck-action="prev" aria-label="前へ">←</button><span class="deck-counter">01 / 06</span><button type="button" data-deck-action="next" aria-label="次へ">→</button><button type="button" data-deck-action="overview">発表 / 一覧 (G)</button><button type="button" data-deck-action="presenter">発表者ビュー (S)</button></nav>
+<script>
+(() => {
+  const root = document.documentElement;
+  const slides = [...document.querySelectorAll('.deck-shell > .slide')];
+  if (!slides.length) return;
+  root.classList.add('deck-js');
+  // 長さ同士の割り算（100cqi / 1280px）に未対応のブラウザだけ、ステージ倍率を実測で与える
+  if (!(window.CSS && CSS.supports('transform', 'scale(calc(100cqi / 1280px))')) && window.ResizeObserver) {
+    const ro = new ResizeObserver(es => es.forEach(e => e.target.style.setProperty('--stage-scale', String(e.contentRect.width / 1280))));
+    document.querySelectorAll('.slide-viewport').forEach(v => ro.observe(v));
+  }
+  const counter = document.querySelector('.deck-counter');
+  const bar = document.querySelector('.deck-progress > span');
+  let idx = Math.max(0, slides.findIndex(s => '#' + s.id === location.hash));
+  let step = 0;
+  let presenter = null;
+  let channel = null;
+  if (location.protocol.startsWith('http') && window.BroadcastChannel) {
+    channel = new BroadcastChannel('shitate-deck');
+    channel.onmessage = e => onNav(e.data);
+  }
+  const presenting = () => root.classList.contains('is-presenting');
+  const stepsOf = s => Math.max(0, ...[...s.querySelectorAll('[data-step]')].map(e => Number(e.dataset.step) || 0));
+  let notes = null;
+  function notesOf(slide) {
+    if (!notes) {
+      try {
+        const ir = JSON.parse(document.getElementById('deck-ir').textContent);
+        notes = Object.fromEntries(ir.slides.map(s => [s.slideId, (s.speakerNotes && s.speakerNotes.markdown) || '']));
+      } catch (e) { notes = {}; }
+    }
+    return notes[slide.dataset.slideId] || '';
+  }
+  function state() {
+    const cur = slides[idx];
+    const nxt = slides[idx + 1];
+    return {
+      type: 'shitate-deck', index: idx, total: slides.length, step, steps: stepsOf(cur),
+      current: cur.outerHTML, next: nxt ? nxt.outerHTML : '', notes: notesOf(cur),
+    };
+  }
+  function render() {
+    slides.forEach((s, i) => s.classList.toggle('is-current', i === idx));
+    const on = presenting() ? step : Infinity;
+    slides[idx].querySelectorAll('[data-step]').forEach(e => e.classList.toggle('step-on', Number(e.dataset.step) <= on));
+    if (counter) counter.textContent = `${String(idx + 1).padStart(2, '0')} / ${String(slides.length).padStart(2, '0')}`;
+    if (bar) bar.style.width = `${((idx + 1) / slides.length) * 100}%`;
+    if (history.replaceState) history.replaceState(null, '', '#' + slides[idx].id);
+    const msg = state();
+    if (presenter && !presenter.closed) presenter.postMessage(msg, '*');
+    if (channel) channel.postMessage(msg);
+  }
+  function go(i, s) {
+    idx = Math.max(0, Math.min(slides.length - 1, i));
+    step = s === 'end' ? stepsOf(slides[idx]) : 0;
+    render();
+    if (!presenting()) slides[idx].scrollIntoView({ block: 'start' });
+  }
+  function next() {
+    if (presenting() && step < stepsOf(slides[idx])) { step += 1; render(); return; }
+    if (idx < slides.length - 1) go(idx + 1);
+  }
+  function prev() {
+    if (presenting() && step > 0) { step -= 1; render(); return; }
+    if (idx > 0) go(idx - 1, presenting() ? 'end' : 0);
+  }
+  function togglePresent() {
+    root.classList.toggle('is-presenting');
+    step = 0;
+    render();
+  }
+  function openPresenter() {
+    presenter = window.open('', 'shitate-presenter', 'width=1180,height=760');
+    if (!presenter) return;
+    const css = [...document.querySelectorAll('style')].map(s => s.textContent).join('\n');
+    presenter.document.open();
+    presenter.document.write(`<!doctype html><html lang="ja" class="presenter-view"><head><meta charset="utf-8"><title>発表者ビュー</title><style>${css}</style></head><body>
+<div class="pv-grid"><div class="pv-cur"></div><div class="pv-side"><p class="pv-meta"><span class="pv-count"></span> <span class="pv-step"></span> <span class="pv-timer">00:00</span></p><div class="pv-next"></div><div class="pv-notes"></div></div></div>
+<script>(() => { const t0 = Date.now(); const $ = s => document.querySelector(s);
+setInterval(() => { const s = Math.floor((Date.now() - t0) / 1000); $('.pv-timer').textContent = String(Math.floor(s / 60)).padStart(2, '0') + ':' + String(s % 60).padStart(2, '0'); }, 1000);
+addEventListener('message', e => { const d = e.data; if (!d || d.type !== 'shitate-deck') return;
+  $('.pv-cur').innerHTML = d.current; $('.pv-next').innerHTML = d.next; $('.pv-notes').textContent = d.notes;
+  $('.pv-count').textContent = (d.index + 1) + ' / ' + d.total; $('.pv-step').textContent = 'Step ' + d.step + ' / ' + d.steps;
+  document.querySelectorAll('.pv-cur [data-step]').forEach(el => el.classList.toggle('step-on', Number(el.dataset.step) <= d.step)); });
+addEventListener('keydown', e => { const dir = ['ArrowRight', ' ', 'PageDown'].includes(e.key) ? 1 : ['ArrowLeft', 'PageUp'].includes(e.key) ? -1 : 0;
+  if (dir && window.opener) { e.preventDefault(); window.opener.postMessage({ type: 'shitate-deck-nav', dir }, '*'); } }); })();<\/script></body></html>`);
+    presenter.document.close();
+    setTimeout(render, 50);
+  }
+  function onNav(d) {
+    if (!d || d.type !== 'shitate-deck-nav') return;
+    if (d.dir > 0) next(); else prev();
+  }
+  window.addEventListener('message', e => { if (presenter && e.source === presenter) onNav(e.data); });
+  document.addEventListener('keydown', e => {
+    if (e.target.closest && e.target.closest('input, textarea, [contenteditable]')) return;
+    const k = e.key;
+    if (['ArrowRight', ' ', 'PageDown'].includes(k)) { e.preventDefault(); next(); }
+    else if (['ArrowLeft', 'PageUp'].includes(k)) { e.preventDefault(); prev(); }
+    else if (k === 'Home') { e.preventDefault(); go(0); }
+    else if (k === 'End') { e.preventDefault(); go(slides.length - 1); }
+    else if (k === 'g' || k === 'G') togglePresent();
+    else if (k === 's' || k === 'S') openPresenter();
+  });
+  document.querySelectorAll('[data-deck-action]').forEach(b => b.addEventListener('click', () => {
+    ({ prev, next, overview: togglePresent, presenter: openPresenter })[b.dataset.deckAction]();
+  }));
+  render();
+})();
+</script>
+<script type="application/json" id="doc-manifest">
+{
+ "createdAt": "2026-12-24",
+ "docType": "html-deck",
+ "irElementId": "deck-ir",
+ "irFormat": "shitate-deck-ir/2.0",
+ "irSha256": "31bcaa8e0fc0697caaa6332765f092aa266dd6eb8dfbab424b1b8a20e43c018a",
+ "logicalSize": {
+  "height": 720,
+  "width": 1280
+ },
+ "offlineSelfContained": true,
+ "projection": {
+  "mobile": "hybrid-reflow",
+  "print": "a4-landscape-fit-16x9"
+ },
+ "revision": "v3",
+ "schemaVersion": "2.0",
+ "sections": [
+  {
+   "hidden": false,
+   "id": "sec-01",
+   "slideId": "sl_01",
+   "title": "読取キャッシュ基盤の 3 段階設計"
+  },
+  {
+   "hidden": false,
+   "id": "sec-02",
+   "slideId": "sl_02",
+   "title": "3 つの数値制約で読取経路を設計する"
+  },
+  {
+   "hidden": false,
+   "id": "sec-03",
+   "slideId": "sl_03",
+   "title": "Edge → Redis → PostgreSQL の 3 段吸収"
+  },
+  {
+   "hidden": false,
+   "id": "sec-04",
+   "slideId": "sl_04",
+   "title": "p95 は Edge で 14ms、DB 直読は目標を超える"
+  },
+  {
+   "hidden": false,
+   "id": "sec-05",
+   "slideId": "sl_05",
+   "title": "運用リスク 3 点と対策の優先度"
+  },
+  {
+   "hidden": false,
+   "id": "sec-06",
+   "slideId": "sl_06",
+   "title": "来週までに 2 つの負荷試験で前提を確かめる"
+  },
+  {
+   "hidden": true,
+   "id": "sec-07",
+   "slideId": "sl_07",
+   "title": "付録: 計測条件の詳細"
+  }
+ ],
+ "theme": "swiss-technical",
+ "title": "読取キャッシュ基盤 設計レビュー",
+ "tokenContract": {
+  "immutableBase": [
+   "--container-max",
+   "--rail-width",
+   "--measure-prose",
+   "--leading-body",
+   "--space-section"
+  ],
+  "swappableTheme": [
+   "--surface-page",
+   "--surface-elevated",
+   "--surface-subtle",
+   "--surface-code",
+   "--ink-primary",
+   "--ink-secondary",
+   "--ink-muted",
+   "--ink-inverse",
+   "--accent",
+   "--accent-soft",
+   "--status-positive",
+   "--status-positive-soft",
+   "--status-caution",
+   "--status-caution-soft",
+   "--border-subtle",
+   "--border-strong",
+   "--border-ink",
+   "--radius",
+   "--font-display",
+   "--font-body",
+   "--font-mono"
+  ]
+ }
+}
+</script>
+<script type="application/json" id="deck-ir">
+{
+ "assets": {},
+ "deckId": "dk_cache01",
+ "irVersion": "2.0",
+ "layouts": [
+  {
+   "hideChrome": [
+    "footer-left",
+    "footer-page",
+    "footer-rule"
+   ],
+   "layoutId": "ly_cover",
+   "masterId": "ms_default",
+   "name": "表紙",
+   "placeholders": [
+    {
+     "allowedKinds": [
+      "text"
+     ],
+     "frame": {
+      "h": 24,
+      "w": 1168,
+      "x": 56,
+      "y": 196
+     },
+     "reflowOrder": 10,
+     "role": "kicker",
+     "slotId": "kicker"
+    },
+    {
+     "allowedKinds": [
+      "text"
+     ],
+     "frame": {
+      "h": 132,
+      "w": 1168,
+      "x": 56,
+      "y": 232
+     },
+     "reflowOrder": 20,
+     "role": "coverTitle",
+     "slotId": "title"
+    },
+    {
+     "allowedKinds": [
+      "text"
+     ],
+     "frame": {
+      "h": 84,
+      "w": 1000,
+      "x": 56,
+      "y": 384
+     },
+     "reflowOrder": 30,
+     "role": "lead",
+     "slotId": "lead"
+    },
+    {
+     "allowedKinds": [
+      "text"
+     ],
+     "frame": {
+      "h": 28,
+      "w": 1168,
+      "x": 56,
+      "y": 560
+     },
+     "reflowOrder": 40,
+     "role": "meta",
+     "slotId": "meta"
+    }
+   ]
+  },
+  {
+   "hideChrome": [
+    "footer-left"
+   ],
+   "layoutId": "ly_divider",
+   "masterId": "ms_default",
+   "name": "章扉",
+   "placeholders": [
+    {
+     "allowedKinds": [
+      "text"
+     ],
+     "frame": {
+      "h": 24,
+      "w": 1168,
+      "x": 56,
+      "y": 256
+     },
+     "reflowOrder": 10,
+     "role": "kicker",
+     "slotId": "kicker"
+    },
+    {
+     "allowedKinds": [
+      "text"
+     ],
+     "frame": {
+      "h": 120,
+      "w": 1168,
+      "x": 56,
+      "y": 292
+     },
+     "reflowOrder": 20,
+     "role": "coverTitle",
+     "slotId": "title"
+    },
+    {
+     "allowedKinds": [
+      "text"
+     ],
+     "frame": {
+      "h": 64,
+      "w": 1000,
+      "x": 56,
+      "y": 428
+     },
+     "reflowOrder": 30,
+     "role": "lead",
+     "slotId": "lead"
+    }
+   ]
+  },
+  {
+   "layoutId": "ly_statement",
+   "masterId": "ms_default",
+   "name": "1 文主張＋根拠",
+   "placeholders": [
+    {
+     "allowedKinds": [
+      "text"
+     ],
+     "frame": {
+      "h": 20,
+      "w": 1168,
+      "x": 56,
+      "y": 40
+     },
+     "reflowOrder": 10,
+     "role": "kicker",
+     "slotId": "kicker"
+    },
+    {
+     "allowedKinds": [
+      "text"
+     ],
+     "frame": {
+      "h": 48,
+      "w": 1168,
+      "x": 56,
+      "y": 66
+     },
+     "reflowOrder": 20,
+     "role": "title",
+     "slotId": "title"
+    },
+    {
+     "allowedKinds": [
+      "text"
+     ],
+     "frame": {
+      "h": 150,
+      "w": 1168,
+      "x": 56,
+      "y": 140
+     },
+     "reflowOrder": 30,
+     "role": "statement",
+     "slotId": "statement"
+    },
+    {
+     "allowedKinds": [
+      "text",
+      "group",
+      "kpi-card"
+     ],
+     "autoLayout": {
+      "direction": "horizontal",
+      "gap": 24,
+      "justify": "start"
+     },
+     "frame": {
+      "h": 314,
+      "w": 1168,
+      "x": 56,
+      "y": 318
+     },
+     "reflowOrder": 40,
+     "role": "evidence",
+     "slotId": "evidence"
+    }
+   ]
+  },
+  {
+   "layoutId": "ly_two_column",
+   "masterId": "ms_default",
+   "name": "2 カラム比較",
+   "placeholders": [
+    {
+     "allowedKinds": [
+      "text"
+     ],
+     "frame": {
+      "h": 20,
+      "w": 1168,
+      "x": 56,
+      "y": 40
+     },
+     "reflowOrder": 10,
+     "role": "kicker",
+     "slotId": "kicker"
+    },
+    {
+     "allowedKinds": [
+      "text"
+     ],
+     "frame": {
+      "h": 48,
+      "w": 1168,
+      "x": 56,
+      "y": 66
+     },
+     "reflowOrder": 20,
+     "role": "title",
+     "slotId": "title"
+    },
+    {
+     "allowedKinds": [
+      "text",
+      "group",
+      "kpi-card",
+      "diagram-frame",
+      "chart",
+      "image",
+      "table",
+      "group"
+     ],
+     "frame": {
+      "h": 492,
+      "w": 568,
+      "x": 56,
+      "y": 140
+     },
+     "reflowOrder": 30,
+     "role": "primary",
+     "slotId": "primary"
+    },
+    {
+     "allowedKinds": [
+      "text",
+      "group",
+      "kpi-card",
+      "diagram-frame",
+      "chart",
+      "image",
+      "table",
+      "group"
+     ],
+     "frame": {
+      "h": 492,
+      "w": 568,
+      "x": 656,
+      "y": 140
+     },
+     "reflowOrder": 40,
+     "role": "secondary",
+     "slotId": "secondary"
+    }
+   ]
+  },
+  {
+   "layoutId": "ly_visual_split",
+   "masterId": "ms_default",
+   "name": "図解 60% ＋ 要点 40%",
+   "placeholders": [
+    {
+     "allowedKinds": [
+      "text"
+     ],
+     "frame": {
+      "h": 20,
+      "w": 1168,
+      "x": 56,
+      "y": 40
+     },
+     "reflowOrder": 10,
+     "role": "kicker",
+     "slotId": "kicker"
+    },
+    {
+     "allowedKinds": [
+      "text"
+     ],
+     "frame": {
+      "h": 48,
+      "w": 1168,
+      "x": 56,
+      "y": 66
+     },
+     "reflowOrder": 20,
+     "role": "title",
+     "slotId": "title"
+    },
+    {
+     "allowedKinds": [
+      "diagram-frame",
+      "chart",
+      "image",
+      "table",
+      "group"
+     ],
+     "frame": {
+      "h": 492,
+      "w": 680,
+      "x": 56,
+      "y": 140
+     },
+     "reflowOrder": 30,
+     "role": "visual",
+     "slotId": "visual"
+    },
+    {
+     "allowedKinds": [
+      "text",
+      "group",
+      "kpi-card"
+     ],
+     "autoLayout": {
+      "direction": "vertical",
+      "gap": 16,
+      "justify": "center"
+     },
+     "frame": {
+      "h": 492,
+      "w": 456,
+      "x": 768,
+      "y": 140
+     },
+     "reflowOrder": 40,
+     "role": "body",
+     "slotId": "body"
+    }
+   ]
+  },
+  {
+   "layoutId": "ly_kpi_strip",
+   "masterId": "ms_default",
+   "name": "大型数値 KPI",
+   "placeholders": [
+    {
+     "allowedKinds": [
+      "text"
+     ],
+     "frame": {
+      "h": 20,
+      "w": 1168,
+      "x": 56,
+      "y": 40
+     },
+     "reflowOrder": 10,
+     "role": "kicker",
+     "slotId": "kicker"
+    },
+    {
+     "allowedKinds": [
+      "text"
+     ],
+     "frame": {
+      "h": 48,
+      "w": 1168,
+      "x": 56,
+      "y": 66
+     },
+     "reflowOrder": 20,
+     "role": "title",
+     "slotId": "title"
+    },
+    {
+     "allowedKinds": [
+      "kpi-card",
+      "group"
+     ],
+     "autoLayout": {
+      "direction": "horizontal",
+      "gap": 24,
+      "justify": "start"
+     },
+     "frame": {
+      "h": 290,
+      "w": 1168,
+      "x": 56,
+      "y": 150
+     },
+     "reflowOrder": 30,
+     "role": "kpis",
+     "slotId": "kpis"
+    },
+    {
+     "allowedKinds": [
+      "text"
+     ],
+     "frame": {
+      "h": 164,
+      "w": 1168,
+      "x": 56,
+      "y": 468
+     },
+     "reflowOrder": 40,
+     "role": "note",
+     "slotId": "note"
+    }
+   ]
+  },
+  {
+   "layoutId": "ly_data_chart",
+   "masterId": "ms_default",
+   "name": "チャート主役",
+   "placeholders": [
+    {
+     "allowedKinds": [
+      "text"
+     ],
+     "frame": {
+      "h": 20,
+      "w": 1168,
+      "x": 56,
+      "y": 40
+     },
+     "reflowOrder": 10,
+     "role": "kicker",
+     "slotId": "kicker"
+    },
+    {
+     "allowedKinds": [
+      "text"
+     ],
+     "frame": {
+      "h": 48,
+      "w": 1168,
+      "x": 56,
+      "y": 66
+     },
+     "reflowOrder": 20,
+     "role": "title",
+     "slotId": "title"
+    },
+    {
+     "allowedKinds": [
+      "chart",
+      "image",
+      "table"
+     ],
+     "frame": {
+      "h": 492,
+      "w": 816,
+      "x": 56,
+      "y": 140
+     },
+     "reflowOrder": 30,
+     "role": "visual",
+     "slotId": "chart"
+    },
+    {
+     "allowedKinds": [
+      "text",
+      "kpi-card"
+     ],
+     "autoLayout": {
+      "direction": "vertical",
+      "gap": 16,
+      "justify": "center"
+     },
+     "frame": {
+      "h": 492,
+      "w": 320,
+      "x": 904,
+      "y": 140
+     },
+     "reflowOrder": 40,
+     "role": "takeaway",
+     "slotId": "takeaway"
+    }
+   ]
+  },
+  {
+   "layoutId": "ly_table_matrix",
+   "masterId": "ms_default",
+   "name": "比較表主役",
+   "placeholders": [
+    {
+     "allowedKinds": [
+      "text"
+     ],
+     "frame": {
+      "h": 20,
+      "w": 1168,
+      "x": 56,
+      "y": 40
+     },
+     "reflowOrder": 10,
+     "role": "kicker",
+     "slotId": "kicker"
+    },
+    {
+     "allowedKinds": [
+      "text"
+     ],
+     "frame": {
+      "h": 48,
+      "w": 1168,
+      "x": 56,
+      "y": 66
+     },
+     "reflowOrder": 20,
+     "role": "title",
+     "slotId": "title"
+    },
+    {
+     "allowedKinds": [
+      "table"
+     ],
+     "frame": {
+      "h": 404,
+      "w": 1168,
+      "x": 56,
+      "y": 140
+     },
+     "reflowOrder": 30,
+     "role": "visual",
+     "slotId": "table"
+    },
+    {
+     "allowedKinds": [
+      "text"
+     ],
+     "frame": {
+      "h": 68,
+      "w": 1168,
+      "x": 56,
+      "y": 564
+     },
+     "reflowOrder": 40,
+     "role": "note",
+     "slotId": "note"
+    }
+   ]
+  },
+  {
+   "layoutId": "ly_blank_canvas",
+   "masterId": "ms_default",
+   "name": "自由図解キャンバス",
+   "placeholders": [
+    {
+     "allowedKinds": [
+      "text"
+     ],
+     "frame": {
+      "h": 20,
+      "w": 1168,
+      "x": 56,
+      "y": 40
+     },
+     "reflowOrder": 10,
+     "role": "kicker",
+     "slotId": "kicker"
+    },
+    {
+     "allowedKinds": [
+      "text"
+     ],
+     "frame": {
+      "h": 48,
+      "w": 1168,
+      "x": 56,
+      "y": 66
+     },
+     "reflowOrder": 20,
+     "role": "title",
+     "slotId": "title"
+    },
+    {
+     "allowedKinds": [
+      "diagram-frame",
+      "group",
+      "chart",
+      "image"
+     ],
+     "frame": {
+      "h": 492,
+      "w": 1168,
+      "x": 56,
+      "y": 140
+     },
+     "reflowOrder": 30,
+     "role": "visual",
+     "slotId": "canvas"
+    }
+   ]
+  }
+ ],
+ "masters": [
+  {
+   "background": "token:--surface-elevated",
+   "chrome": [
+    {
+     "chromeId": "top-rule",
+     "fill": "token:--border-ink",
+     "frame": {
+      "h": 4,
+      "w": 1280,
+      "x": 0,
+      "y": 0
+     },
+     "kind": "bar"
+    },
+    {
+     "chromeId": "footer-rule",
+     "fill": "token:--border-subtle",
+     "frame": {
+      "h": 1,
+      "w": 1168,
+      "x": 56,
+      "y": 664
+     },
+     "kind": "rule"
+    },
+    {
+     "chromeId": "footer-left",
+     "frame": {
+      "h": 24,
+      "w": 840,
+      "x": 56,
+      "y": 674
+     },
+     "kind": "template-text",
+     "role": "caption",
+     "template": "{{slideFooter}}"
+    },
+    {
+     "align": "right",
+     "chromeId": "footer-page",
+     "frame": {
+      "h": 24,
+      "w": 160,
+      "x": 1064,
+      "y": 674
+     },
+     "kind": "template-text",
+     "role": "caption",
+     "template": "{{slideIndexPadded}} / {{slideCountPadded}}"
+    }
+   ],
+   "masterId": "ms_default",
+   "name": "標準マスター",
+   "safeMargins": {
+    "bottom": 56,
+    "left": 56,
+    "right": 56,
+    "top": 40
+   },
+   "typography": {
+    "body": {
+     "font": "token:--font-body",
+     "ink": "token:--ink-secondary",
+     "leading": 1.65,
+     "size": 17,
+     "weight": 400
+    },
+    "caption": {
+     "font": "token:--font-mono",
+     "ink": "token:--ink-muted",
+     "leading": 1.4,
+     "size": 13,
+     "weight": 400
+    },
+    "coverTitle": {
+     "font": "token:--font-display",
+     "ink": "token:--ink-primary",
+     "leading": 1.24,
+     "size": 46,
+     "weight": 700
+    },
+    "kicker": {
+     "font": "token:--font-mono",
+     "ink": "token:--accent",
+     "leading": 1.4,
+     "size": 13,
+     "tracking": 0.08,
+     "weight": 700
+    },
+    "labelStrong": {
+     "font": "token:--font-body",
+     "ink": "token:--ink-primary",
+     "leading": 1.35,
+     "size": 15,
+     "weight": 700
+    },
+    "lead": {
+     "font": "token:--font-body",
+     "ink": "token:--ink-secondary",
+     "leading": 1.55,
+     "size": 18,
+     "weight": 400
+    },
+    "slideTitle": {
+     "font": "token:--font-display",
+     "ink": "token:--ink-primary",
+     "leading": 1.3,
+     "size": 32,
+     "weight": 700
+    },
+    "statement": {
+     "font": "token:--font-display",
+     "ink": "token:--ink-primary",
+     "leading": 1.4,
+     "size": 30,
+     "weight": 700
+    }
+   }
+  }
+ ],
+ "meta": {
+  "author": "バックエンド基盤チーム",
+  "date": "2026-12-24",
+  "logicalSize": {
+   "height": 720,
+   "width": 1280
+  },
+  "projection": {
+   "mobile": "hybrid-reflow",
+   "print": "a4-landscape-fit-16x9"
+  },
+  "revision": "v3",
+  "theme": "swiss-technical",
+  "title": "読取キャッシュ基盤 設計レビュー",
+  "tokenOverrides": {}
+ },
+ "slides": [
+  {
+   "chromeOverrides": {},
+   "connectors": [],
+   "footerText": "",
+   "fragments": [],
+   "hidden": false,
+   "layoutId": "ly_cover",
+   "nodes": [
+    {
+     "autoFit": "warn",
+     "blocks": [
+      {
+       "runs": [
+        {
+         "text": "ARCHITECTURE REVIEW · 01"
+        }
+       ],
+       "type": "p"
+      }
+     ],
+     "id": "nd_kicker01",
+     "kind": "text",
+     "locked": false,
+     "provenance": {
+      "authoredBy": "ai",
+      "humanOverrides": {},
+      "pinnedProps": []
+     },
+     "role": "kicker",
+     "slotId": "kicker",
+     "transform": {
+      "h": 24,
+      "rotationDeg": 0,
+      "w": 1168,
+      "x": 56,
+      "y": 196
+     },
+     "visible": true,
+     "zIndex": 1
+    },
+    {
+     "autoFit": "warn",
+     "blocks": [
+      {
+       "runs": [
+        {
+         "text": "読取キャッシュ基盤の 3 段階設計"
+        }
+       ],
+       "type": "p"
+      }
+     ],
+     "id": "nd_title01",
+     "kind": "text",
+     "locked": false,
+     "provenance": {
+      "authoredBy": "ai",
+      "humanOverrides": {},
+      "pinnedProps": []
+     },
+     "role": "coverTitle",
+     "slotId": "title",
+     "transform": {
+      "h": 132,
+      "rotationDeg": 0,
+      "w": 1168,
+      "x": 56,
+      "y": 232
+     },
+     "visible": true,
+     "zIndex": 1
+    },
+    {
+     "autoFit": "warn",
+     "blocks": [
+      {
+       "runs": [
+        {
+         "text": "API p95 応答時間を 120ms 以内に収める構成と、運用リスクへの対策を共有します。"
+        }
+       ],
+       "type": "p"
+      }
+     ],
+     "id": "nd_lead01",
+     "kind": "text",
+     "locked": false,
+     "provenance": {
+      "authoredBy": "ai",
+      "humanOverrides": {},
+      "pinnedProps": []
+     },
+     "role": "lead",
+     "slotId": "lead",
+     "transform": {
+      "h": 84,
+      "rotationDeg": 0,
+      "w": 1000,
+      "x": 56,
+      "y": 384
+     },
+     "visible": true,
+     "zIndex": 1
+    },
+    {
+     "autoFit": "warn",
+     "blocks": [
+      {
+       "runs": [
+        {
+         "text": "バックエンド基盤チーム · 2026-12-24 · v3"
+        }
+       ],
+       "type": "p"
+      }
+     ],
+     "id": "nd_meta01",
+     "kind": "text",
+     "locked": false,
+     "provenance": {
+      "authoredBy": "ai",
+      "humanOverrides": {},
+      "pinnedProps": []
+     },
+     "role": "meta",
+     "slotId": "meta",
+     "transform": {
+      "h": 28,
+      "rotationDeg": 0,
+      "w": 1168,
+      "x": 56,
+      "y": 560
+     },
+     "visible": true,
+     "zIndex": 1
+    }
+   ],
+   "sectionId": "sec-01",
+   "slideId": "sl_01",
+   "speakerNotes": {
+    "estimatedSeconds": 30,
+    "markdown": "結論から話す。p95 120ms の目標と 3 段構成の全体像だけを 30 秒で伝える。"
+   }
+  },
+  {
+   "chromeOverrides": {},
+   "connectors": [],
+   "footerText": "数値制約",
+   "fragments": [],
+   "hidden": false,
+   "layoutId": "ly_kpi_strip",
+   "nodes": [
+    {
+     "autoFit": "warn",
+     "blocks": [
+      {
+       "runs": [
+        {
+         "text": "TARGETS & BUDGETS · 02"
+        }
+       ],
+       "type": "p"
+      }
+     ],
+     "id": "nd_kicker02",
+     "kind": "text",
+     "locked": false,
+     "provenance": {
+      "authoredBy": "ai",
+      "humanOverrides": {},
+      "pinnedProps": []
+     },
+     "role": "kicker",
+     "slotId": "kicker",
+     "transform": {
+      "h": 20,
+      "rotationDeg": 0,
+      "w": 1168,
+      "x": 56,
+      "y": 40
+     },
+     "visible": true,
+     "zIndex": 1
+    },
+    {
+     "autoFit": "warn",
+     "blocks": [
+      {
+       "runs": [
+        {
+         "text": "3 つの数値制約で読取経路を設計する"
+        }
+       ],
+       "type": "p"
+      }
+     ],
+     "id": "nd_title02",
+     "kind": "text",
+     "locked": false,
+     "provenance": {
+      "authoredBy": "ai",
+      "humanOverrides": {},
+      "pinnedProps": []
+     },
+     "role": "title",
+     "slotId": "title",
+     "transform": {
+      "h": 48,
+      "rotationDeg": 0,
+      "w": 1168,
+      "x": 56,
+      "y": 66
+     },
+     "visible": true,
+     "zIndex": 1
+    },
+    {
+     "delta": "目標上限",
+     "description": "読取 API 応答の上限目標",
+     "emphasisToken": "token:--accent",
+     "id": "nd_kpi_p95",
+     "kind": "kpi-card",
+     "label": "P95 LATENCY",
+     "locked": false,
+     "provenance": {
+      "authoredBy": "ai",
+      "humanOverrides": {},
+      "pinnedProps": []
+     },
+     "slotId": "kpis",
+     "transform": {
+      "h": 290,
+      "rotationDeg": 0,
+      "w": 373,
+      "x": 56,
+      "y": 150
+     },
+     "value": "120ms",
+     "visible": true,
+     "zIndex": 1
+    },
+    {
+     "delta": "上限",
+     "description": "TTL 30 秒のインメモリ上限",
+     "emphasisToken": "token:--status-positive",
+     "id": "nd_kpi_edge",
+     "kind": "kpi-card",
+     "label": "EDGE MEMORY",
+     "locked": false,
+     "provenance": {
+      "authoredBy": "ai",
+      "humanOverrides": {},
+      "pinnedProps": []
+     },
+     "slotId": "kpis",
+     "transform": {
+      "h": 290,
+      "rotationDeg": 0,
+      "w": 373,
+      "x": 453,
+      "y": 150
+     },
+     "value": "200KB",
+     "visible": true,
+     "zIndex": 1
+    },
+    {
+     "delta": "分散",
+     "description": "同時失効による集中を分散",
+     "emphasisToken": "token:--status-caution",
+     "id": "nd_kpi_jitter",
+     "kind": "kpi-card",
+     "label": "TTL JITTER",
+     "locked": false,
+     "provenance": {
+      "authoredBy": "ai",
+      "humanOverrides": {},
+      "pinnedProps": []
+     },
+     "slotId": "kpis",
+     "transform": {
+      "h": 290,
+      "rotationDeg": 0,
+      "w": 373,
+      "x": 850,
+      "y": 150
+     },
+     "value": "±10%",
+     "visible": true,
+     "zIndex": 1
+    },
+    {
+     "autoFit": "warn",
+     "blocks": [
+      {
+       "runs": [
+        {
+         "text": "3 指標はすべて本番計測値（2026-12 第 2 週）を基準にした。目標を超えた場合は Redis 層の TTL を先に見直す。"
+        }
+       ],
+       "type": "p"
+      }
+     ],
+     "id": "nd_note02",
+     "kind": "text",
+     "locked": false,
+     "provenance": {
+      "authoredBy": "ai",
+      "humanOverrides": {},
+      "pinnedProps": []
+     },
+     "role": "note",
+     "slotId": "note",
+     "transform": {
+      "h": 164,
+      "rotationDeg": 0,
+      "w": 1168,
+      "x": 56,
+      "y": 468
+     },
+     "visible": true,
+     "zIndex": 1
+    }
+   ],
+   "sectionId": "sec-02",
+   "slideId": "sl_02",
+   "speakerNotes": {
+    "estimatedSeconds": 40,
+    "markdown": "3 つの数字を左から順に読み上げる。"
+   }
+  },
+  {
+   "chromeOverrides": {},
+   "connectors": [],
+   "footerText": "3 段階読取構成",
+   "fragments": [
+    {
+     "step": 1,
+     "targets": [
+      {
+       "effect": "appear",
+       "nodeId": "nd_bullets03",
+       "subTarget": "item:li_01"
+      }
+     ],
+     "trigger": "click"
+    },
+    {
+     "step": 2,
+     "targets": [
+      {
+       "effect": "appear",
+       "nodeId": "nd_bullets03",
+       "subTarget": "item:li_02"
+      },
+      {
+       "effect": "emphasize",
+       "nodeId": "nd_box_redis"
+      }
+     ],
+     "trigger": "click"
+    },
+    {
+     "step": 3,
+     "targets": [
+      {
+       "effect": "appear",
+       "nodeId": "nd_bullets03",
+       "subTarget": "item:li_03"
+      }
+     ],
+     "trigger": "click"
+    }
+   ],
+   "hidden": false,
+   "layoutId": "ly_visual_split",
+   "nodes": [
+    {
+     "autoFit": "warn",
+     "blocks": [
+      {
+       "runs": [
+        {
+         "text": "READ FLOW · 03"
+        }
+       ],
+       "type": "p"
+      }
+     ],
+     "id": "nd_kicker03",
+     "kind": "text",
+     "locked": false,
+     "provenance": {
+      "authoredBy": "ai",
+      "humanOverrides": {},
+      "pinnedProps": []
+     },
+     "role": "kicker",
+     "slotId": "kicker",
+     "transform": {
+      "h": 20,
+      "rotationDeg": 0,
+      "w": 1168,
+      "x": 56,
+      "y": 40
+     },
+     "visible": true,
+     "zIndex": 1
+    },
+    {
+     "autoFit": "warn",
+     "blocks": [
+      {
+       "runs": [
+        {
+         "text": "Edge → Redis → PostgreSQL の 3 段吸収"
+        }
+       ],
+       "type": "p"
+      }
+     ],
+     "id": "nd_title03",
+     "kind": "text",
+     "locked": false,
+     "provenance": {
+      "authoredBy": "ai",
+      "humanOverrides": {},
+      "pinnedProps": []
+     },
+     "role": "title",
+     "slotId": "title",
+     "transform": {
+      "h": 48,
+      "rotationDeg": 0,
+      "w": 1168,
+      "x": 56,
+      "y": 66
+     },
+     "visible": true,
+     "zIndex": 1
+    },
+    {
+     "connectors": [
+      {
+       "from": {
+        "anchor": {
+         "side": "bottom",
+         "t": 0.5
+        },
+        "nodeId": "nd_box_edge"
+       },
+       "id": "cn_edge_redis",
+       "label": {
+        "offset": {
+         "dx": 14,
+         "dy": 0
+        },
+        "t": 0.5,
+        "text": "cache miss"
+       },
+       "markerEnd": "arrow",
+       "markerStart": "none",
+       "routing": "orthogonal",
+       "style": {
+        "dash": "solid",
+        "stroke": "token:--accent",
+        "strokeWidth": 2
+       },
+       "to": {
+        "anchor": {
+         "side": "top",
+         "t": 0.5
+        },
+        "nodeId": "nd_box_redis"
+       },
+       "waypoints": []
+      },
+      {
+       "from": {
+        "anchor": {
+         "side": "bottom",
+         "t": 0.5
+        },
+        "nodeId": "nd_box_redis"
+       },
+       "id": "cn_redis_db",
+       "label": {
+        "offset": {
+         "dx": 14,
+         "dy": 0
+        },
+        "t": 0.5,
+        "text": "miss"
+       },
+       "markerEnd": "arrow",
+       "markerStart": "none",
+       "routing": "orthogonal",
+       "style": {
+        "dash": "dashed",
+        "stroke": "token:--border-strong",
+        "strokeWidth": 2
+       },
+       "to": {
+        "anchor": {
+         "side": "top",
+         "t": 0.5
+        },
+        "nodeId": "nd_box_db"
+       },
+       "waypoints": []
+      }
+     ],
+     "id": "nd_diag03",
+     "kind": "diagram-frame",
+     "ledgerFallback": [
+      "Edge メモリで cache miss になった読取は Redis 共有へ進む。",
+      "Redis でも miss のときだけ PostgreSQL リードレプリカへ問い合わせる。"
+     ],
+     "locked": false,
+     "nodes": [
+      {
+       "autoFit": "warn",
+       "blocks": [
+        {
+         "runs": [
+          {
+           "text": "1. Edge メモリ（TTL 30 秒 / 上限 200KB）"
+          }
+         ],
+         "styleRole": "labelStrong",
+         "type": "p"
+        },
+        {
+         "runs": [
+          {
+           "text": "最前段でホットキーを吸収"
+          }
+         ],
+         "styleRole": "caption",
+         "type": "p"
+        }
+       ],
+       "geometry": "rect",
+       "id": "nd_box_edge",
+       "kind": "shape",
+       "provenance": {
+        "authoredBy": "human",
+        "humanOverrides": {
+         "transform.x": {
+          "txId": "tx_014",
+          "updatedAt": "2026-12-24T00:10:00+09:00",
+          "value": 40
+         }
+        },
+        "pinnedProps": [
+         "transform"
+        ]
+       },
+       "style": {
+        "fill": "token:--surface-elevated",
+        "stroke": "token:--border-strong",
+        "strokeWidth": 1.5
+       },
+       "transform": {
+        "h": 104,
+        "rotationDeg": 0,
+        "w": 600,
+        "x": 40,
+        "y": 28
+       },
+       "zIndex": 1
+      },
+      {
+       "autoFit": "warn",
+       "blocks": [
+        {
+         "runs": [
+          {
+           "text": "2. Redis 共有（TTL 10 分 / 非同期無効化）"
+          }
+         ],
+         "styleRole": "labelStrong",
+         "type": "p"
+        },
+        {
+         "runs": [
+          {
+           "text": "インスタンス間の重複取得を抑制"
+          }
+         ],
+         "styleRole": "caption",
+         "type": "p"
+        }
+       ],
+       "geometry": "rect",
+       "id": "nd_box_redis",
+       "kind": "shape",
+       "provenance": {
+        "authoredBy": "ai",
+        "humanOverrides": {},
+        "pinnedProps": []
+       },
+       "style": {
+        "fill": "token:--surface-elevated",
+        "stroke": "token:--accent",
+        "strokeWidth": 1.5
+       },
+       "transform": {
+        "h": 104,
+        "rotationDeg": 0,
+        "w": 600,
+        "x": 40,
+        "y": 192
+       },
+       "zIndex": 1
+      },
+      {
+       "autoFit": "warn",
+       "blocks": [
+        {
+         "runs": [
+          {
+           "text": "3. PostgreSQL リードレプリカ"
+          }
+         ],
+         "styleRole": "labelStrong",
+         "type": "p"
+        },
+        {
+         "runs": [
+          {
+           "text": "未ヒット時だけ問い合わせる"
+          }
+         ],
+         "styleRole": "caption",
+         "type": "p"
+        }
+       ],
+       "geometry": "rect",
+       "id": "nd_box_db",
+       "kind": "shape",
+       "provenance": {
+        "authoredBy": "ai",
+        "humanOverrides": {},
+        "pinnedProps": []
+       },
+       "style": {
+        "fill": "token:--surface-elevated",
+        "stroke": "token:--border-strong",
+        "strokeWidth": 1.5
+       },
+       "transform": {
+        "h": 104,
+        "rotationDeg": 0,
+        "w": 600,
+        "x": 40,
+        "y": 356
+       },
+       "zIndex": 1
+      }
+     ],
+     "provenance": {
+      "authoredBy": "ai",
+      "humanOverrides": {},
+      "pinnedProps": []
+     },
+     "slotId": "visual",
+     "style": {
+      "fill": "token:--surface-subtle",
+      "stroke": "token:--border-subtle",
+      "strokeWidth": 1
+     },
+     "transform": {
+      "h": 492,
+      "rotationDeg": 0,
+      "w": 680,
+      "x": 56,
+      "y": 140
+     },
+     "viewBox": {
+      "h": 492,
+      "w": 680
+     },
+     "visible": true,
+     "zIndex": 2
+    },
+    {
+     "autoFit": "shrink-text",
+     "blocks": [
+      {
+       "items": [
+        {
+         "itemId": "li_01",
+         "runs": [
+          {
+           "bold": true,
+           "text": "Edge 層"
+          },
+          {
+           "text": ": 200KB 以下の頻繁な応答を 30 秒間返す。"
+          }
+         ]
+        },
+        {
+         "itemId": "li_02",
+         "runs": [
+          {
+           "bold": true,
+           "text": "Redis 層"
+          },
+          {
+           "text": ": 10 分間共有し、更新イベントで非同期無効化する。"
+          }
+         ]
+        },
+        {
+         "itemId": "li_03",
+         "runs": [
+          {
+           "bold": true,
+           "text": "DB 層"
+          },
+          {
+           "text": ": 未ヒット時だけリードレプリカへ流す。"
+          }
+         ]
+        }
+       ],
+       "type": "bulletList"
+      }
+     ],
+     "constraints": {
+      "minH": 120,
+      "sizingX": "fill",
+      "sizingY": "hug"
+     },
+     "id": "nd_bullets03",
+     "kind": "text",
+     "locked": false,
+     "provenance": {
+      "authoredBy": "ai",
+      "humanOverrides": {},
+      "pinnedProps": []
+     },
+     "role": "body",
+     "slotId": "body",
+     "transform": {
+      "h": 492,
+      "rotationDeg": 0,
+      "w": 456,
+      "x": 768,
+      "y": 140
+     },
+     "visible": true,
+     "zIndex": 3
+    }
+   ],
+   "sectionId": "sec-03",
+   "slideId": "sl_03",
+   "speakerNotes": {
+    "estimatedSeconds": 45,
+    "markdown": "まず Edge 層で 80% の読取を吸収する前提を説明し、ステップ 2 で Redis 無効化の遅延許容に触れる。"
+   }
+  },
+  {
+   "chromeOverrides": {},
+   "connectors": [],
+   "footerText": "応答時間",
+   "fragments": [],
+   "hidden": false,
+   "layoutId": "ly_data_chart",
+   "nodes": [
+    {
+     "autoFit": "warn",
+     "blocks": [
+      {
+       "runs": [
+        {
+         "text": "MEASURED LATENCY · 04"
+        }
+       ],
+       "type": "p"
+      }
+     ],
+     "id": "nd_kicker04",
+     "kind": "text",
+     "locked": false,
+     "provenance": {
+      "authoredBy": "ai",
+      "humanOverrides": {},
+      "pinnedProps": []
+     },
+     "role": "kicker",
+     "slotId": "kicker",
+     "transform": {
+      "h": 20,
+      "rotationDeg": 0,
+      "w": 1168,
+      "x": 56,
+      "y": 40
+     },
+     "visible": true,
+     "zIndex": 1
+    },
+    {
+     "autoFit": "warn",
+     "blocks": [
+      {
+       "runs": [
+        {
+         "text": "p95 は Edge で 14ms、DB 直読は目標を超える"
+        }
+       ],
+       "type": "p"
+      }
+     ],
+     "id": "nd_title04",
+     "kind": "text",
+     "locked": false,
+     "provenance": {
+      "authoredBy": "ai",
+      "humanOverrides": {},
+      "pinnedProps": []
+     },
+     "role": "title",
+     "slotId": "title",
+     "transform": {
+      "h": 48,
+      "rotationDeg": 0,
+      "w": 1168,
+      "x": 56,
+      "y": 66
+     },
+     "visible": true,
+     "zIndex": 1
+    },
+    {
+     "id": "nd_chart_latency",
+     "kind": "chart",
+     "locked": false,
+     "provenance": {
+      "authoredBy": "ai",
+      "humanOverrides": {},
+      "pinnedProps": []
+     },
+     "slotId": "chart",
+     "spec": {
+      "annotations": [
+       {
+        "axis": "value",
+        "label": "目標上限 120ms",
+        "stroke": "token:--status-caution",
+        "type": "threshold",
+        "value": 120
+       }
+      ],
+      "chartType": "bar-horizontal",
+      "data": {
+       "columns": [
+        {
+         "key": "layer",
+         "label": "応答層",
+         "type": "nominal"
+        },
+        {
+         "key": "p95",
+         "label": "p95 (ms)",
+         "type": "quantitative",
+         "unit": "ms"
+        }
+       ],
+       "rows": [
+        [
+         "Edge メモリ",
+         14
+        ],
+        [
+         "Redis 共有",
+         38
+        ],
+        [
+         "PostgreSQL 直読",
+         142
+        ]
+       ]
+      },
+      "encoding": {
+       "category": "layer",
+       "palette": [
+        "token:--accent",
+        "token:--border-strong",
+        "token:--status-positive",
+        "token:--status-caution"
+       ],
+       "values": [
+        "p95"
+       ]
+      },
+      "options": {
+       "legendPosition": "none",
+       "showDataLabels": true,
+       "showGrid": true,
+       "valueDomain": [
+        0,
+        160
+       ]
+      },
+      "title": "キャッシュ層別の p95 応答時間 (ms)"
+     },
+     "transform": {
+      "h": 492,
+      "rotationDeg": 0,
+      "w": 816,
+      "x": 56,
+      "y": 140
+     },
+     "visible": true,
+     "zIndex": 2
+    },
+    {
+     "autoFit": "warn",
+     "blocks": [
+      {
+       "runs": [
+        {
+         "text": "DB 直読の 142ms は目標 120ms を 22ms 超える。"
+        }
+       ],
+       "type": "p"
+      },
+      {
+       "runs": [
+        {
+         "text": "Redis 層のヒット率を 92% 以上に保てば、全体 p95 は 120ms 以内に収まる。"
+        }
+       ],
+       "type": "p"
+      }
+     ],
+     "constraints": {
+      "sizingX": "fill",
+      "sizingY": "hug"
+     },
+     "id": "nd_take04",
+     "kind": "text",
+     "locked": false,
+     "provenance": {
+      "authoredBy": "ai",
+      "humanOverrides": {},
+      "pinnedProps": []
+     },
+     "role": "body",
+     "slotId": "takeaway",
+     "transform": {
+      "h": 492,
+      "rotationDeg": 0,
+      "w": 320,
+      "x": 904,
+      "y": 140
+     },
+     "visible": true,
+     "zIndex": 1
+    }
+   ],
+   "sectionId": "sec-04",
+   "slideId": "sl_04",
+   "speakerNotes": {
+    "estimatedSeconds": 35,
+    "markdown": "閾値線を指して、DB 直読だけが目標を超えていることを示す。"
+   }
+  },
+  {
+   "chromeOverrides": {},
+   "connectors": [],
+   "footerText": "運用リスク",
+   "fragments": [],
+   "hidden": false,
+   "layoutId": "ly_table_matrix",
+   "nodes": [
+    {
+     "autoFit": "warn",
+     "blocks": [
+      {
+       "runs": [
+        {
+         "text": "RISK MATRIX · 05"
+        }
+       ],
+       "type": "p"
+      }
+     ],
+     "id": "nd_kicker05",
+     "kind": "text",
+     "locked": false,
+     "provenance": {
+      "authoredBy": "ai",
+      "humanOverrides": {},
+      "pinnedProps": []
+     },
+     "role": "kicker",
+     "slotId": "kicker",
+     "transform": {
+      "h": 20,
+      "rotationDeg": 0,
+      "w": 1168,
+      "x": 56,
+      "y": 40
+     },
+     "visible": true,
+     "zIndex": 1
+    },
+    {
+     "autoFit": "warn",
+     "blocks": [
+      {
+       "runs": [
+        {
+         "text": "運用リスク 3 点と対策の優先度"
+        }
+       ],
+       "type": "p"
+      }
+     ],
+     "id": "nd_title05",
+     "kind": "text",
+     "locked": false,
+     "provenance": {
+      "authoredBy": "ai",
+      "humanOverrides": {},
+      "pinnedProps": []
+     },
+     "role": "title",
+     "slotId": "title",
+     "transform": {
+      "h": 48,
+      "rotationDeg": 0,
+      "w": 1168,
+      "x": 56,
+      "y": 66
+     },
+     "visible": true,
+     "zIndex": 1
+    },
+    {
+     "columns": [
+      {
+       "key": "risk",
+       "label": "リスク",
+       "widthRatio": 0.3
+      },
+      {
+       "key": "impact",
+       "label": "影響",
+       "widthRatio": 0.4
+      },
+      {
+       "key": "prob",
+       "label": "発生確率",
+       "numeric": true,
+       "widthRatio": 0.12
+      },
+      {
+       "key": "plan",
+       "label": "対策",
+       "widthRatio": 0.18
+      }
+     ],
+     "id": "nd_table05",
+     "kind": "table",
+     "locked": false,
+     "mobile": "stack-cards",
+     "provenance": {
+      "authoredBy": "ai",
+      "humanOverrides": {},
+      "pinnedProps": []
+     },
+     "rows": [
+      [
+       "同時失効の集中",
+       "DB への読取が一時的に 8 倍になる",
+       "15%",
+       "TTL ジッタ ±10%"
+      ],
+      [
+       "Redis 障害",
+       "全読取が DB 直読になる",
+       "3%",
+       "Edge 延長モード"
+      ],
+      [
+       "無効化イベント遅延",
+       "最大 10 分古い値を返す",
+       "8%",
+       "版番号付きキー"
+      ]
+     ],
+     "slotId": "table",
+     "transform": {
+      "h": 404,
+      "rotationDeg": 0,
+      "w": 1168,
+      "x": 56,
+      "y": 140
+     },
+     "visible": true,
+     "zIndex": 2
+    },
+    {
+     "autoFit": "warn",
+     "blocks": [
+      {
+       "runs": [
+        {
+         "text": "発生確率は 2026 年の障害記録 42 件から算出した。"
+        }
+       ],
+       "type": "p"
+      }
+     ],
+     "id": "nd_note05",
+     "kind": "text",
+     "locked": false,
+     "provenance": {
+      "authoredBy": "ai",
+      "humanOverrides": {},
+      "pinnedProps": []
+     },
+     "role": "note",
+     "slotId": "note",
+     "transform": {
+      "h": 68,
+      "rotationDeg": 0,
+      "w": 1168,
+      "x": 56,
+      "y": 564
+     },
+     "visible": true,
+     "zIndex": 1
+    }
+   ],
+   "sectionId": "sec-05",
+   "slideId": "sl_05",
+   "speakerNotes": {
+    "estimatedSeconds": 50,
+    "markdown": "上から順に。Redis 障害時の Edge 延長モードを強調する。"
+   }
+  },
+  {
+   "chromeOverrides": {},
+   "connectors": [],
+   "footerText": "次の検証",
+   "fragments": [],
+   "hidden": false,
+   "layoutId": "ly_two_column",
+   "nodes": [
+    {
+     "autoFit": "warn",
+     "blocks": [
+      {
+       "runs": [
+        {
+         "text": "NEXT ACTIONS · 06"
+        }
+       ],
+       "type": "p"
+      }
+     ],
+     "id": "nd_kicker06",
+     "kind": "text",
+     "locked": false,
+     "provenance": {
+      "authoredBy": "ai",
+      "humanOverrides": {},
+      "pinnedProps": []
+     },
+     "role": "kicker",
+     "slotId": "kicker",
+     "transform": {
+      "h": 20,
+      "rotationDeg": 0,
+      "w": 1168,
+      "x": 56,
+      "y": 40
+     },
+     "visible": true,
+     "zIndex": 1
+    },
+    {
+     "autoFit": "warn",
+     "blocks": [
+      {
+       "runs": [
+        {
+         "text": "来週までに 2 つの負荷試験で前提を確かめる"
+        }
+       ],
+       "type": "p"
+      }
+     ],
+     "id": "nd_title06",
+     "kind": "text",
+     "locked": false,
+     "provenance": {
+      "authoredBy": "ai",
+      "humanOverrides": {},
+      "pinnedProps": []
+     },
+     "role": "title",
+     "slotId": "title",
+     "transform": {
+      "h": 48,
+      "rotationDeg": 0,
+      "w": 1168,
+      "x": 56,
+      "y": 66
+     },
+     "visible": true,
+     "zIndex": 1
+    },
+    {
+     "autoFit": "warn",
+     "blocks": [
+      {
+       "runs": [
+        {
+         "text": "試験 A: 同時失効"
+        }
+       ],
+       "styleRole": "labelStrong",
+       "type": "h"
+      },
+      {
+       "items": [
+        {
+         "itemId": "li_a1",
+         "runs": [
+          {
+           "text": "10 万キーを同時に失効させ、DB の QPS を測る。"
+          }
+         ]
+        },
+        {
+         "itemId": "li_a2",
+         "runs": [
+          {
+           "text": "合格条件: DB QPS が平常時の 3 倍以内。"
+          }
+         ]
+        }
+       ],
+       "type": "bulletList"
+      }
+     ],
+     "id": "nd_prim06",
+     "kind": "text",
+     "locked": false,
+     "provenance": {
+      "authoredBy": "ai",
+      "humanOverrides": {},
+      "pinnedProps": []
+     },
+     "role": "primary",
+     "slotId": "primary",
+     "transform": {
+      "h": 492,
+      "rotationDeg": 0,
+      "w": 568,
+      "x": 56,
+      "y": 140
+     },
+     "visible": true,
+     "zIndex": 1
+    },
+    {
+     "autoFit": "warn",
+     "blocks": [
+      {
+       "runs": [
+        {
+         "text": "試験 B: Redis 停止"
+        }
+       ],
+       "styleRole": "labelStrong",
+       "type": "h"
+      },
+      {
+       "items": [
+        {
+         "itemId": "li_b1",
+         "runs": [
+          {
+           "text": "Redis を 5 分止め、Edge 延長モードの p95 を測る。"
+          }
+         ]
+        },
+        {
+         "itemId": "li_b2",
+         "runs": [
+          {
+           "text": "合格条件: p95 が 180ms 以内。"
+          }
+         ]
+        }
+       ],
+       "type": "bulletList"
+      }
+     ],
+     "id": "nd_sec06",
+     "kind": "text",
+     "locked": false,
+     "provenance": {
+      "authoredBy": "ai",
+      "humanOverrides": {},
+      "pinnedProps": []
+     },
+     "role": "secondary",
+     "slotId": "secondary",
+     "transform": {
+      "h": 492,
+      "rotationDeg": 0,
+      "w": 568,
+      "x": 656,
+      "y": 140
+     },
+     "visible": true,
+     "zIndex": 1
+    }
+   ],
+   "sectionId": "sec-06",
+   "slideId": "sl_06",
+   "speakerNotes": {
+    "estimatedSeconds": 30,
+    "markdown": "担当と期限は議事録で確定する。"
+   }
+  },
+  {
+   "chromeOverrides": {},
+   "connectors": [],
+   "footerText": "付録",
+   "fragments": [],
+   "hidden": true,
+   "layoutId": "ly_divider",
+   "nodes": [
+    {
+     "autoFit": "warn",
+     "blocks": [
+      {
+       "runs": [
+        {
+         "text": "APPENDIX"
+        }
+       ],
+       "type": "p"
+      }
+     ],
+     "id": "nd_kicker07",
+     "kind": "text",
+     "locked": false,
+     "provenance": {
+      "authoredBy": "ai",
+      "humanOverrides": {},
+      "pinnedProps": []
+     },
+     "role": "kicker",
+     "slotId": "kicker",
+     "transform": {
+      "h": 24,
+      "rotationDeg": 0,
+      "w": 1168,
+      "x": 56,
+      "y": 256
+     },
+     "visible": true,
+     "zIndex": 1
+    },
+    {
+     "autoFit": "warn",
+     "blocks": [
+      {
+       "runs": [
+        {
+         "text": "付録: 計測条件の詳細"
+        }
+       ],
+       "type": "p"
+      }
+     ],
+     "id": "nd_title07",
+     "kind": "text",
+     "locked": false,
+     "provenance": {
+      "authoredBy": "ai",
+      "humanOverrides": {},
+      "pinnedProps": []
+     },
+     "role": "coverTitle",
+     "slotId": "title",
+     "transform": {
+      "h": 120,
+      "rotationDeg": 0,
+      "w": 1168,
+      "x": 56,
+      "y": 292
+     },
+     "visible": true,
+     "zIndex": 1
+    }
+   ],
+   "sectionId": "sec-07",
+   "slideId": "sl_07",
+   "speakerNotes": {
+    "estimatedSeconds": 0,
+    "markdown": "質疑のときだけ表示する。"
+   }
+  }
+ ]
+}
+</script>
+</body>
+</html>
