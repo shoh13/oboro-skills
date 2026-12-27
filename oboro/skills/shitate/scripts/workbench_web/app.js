@@ -57,8 +57,8 @@
   /** Transaction を 1 つ適用する。失敗したら何も変えずに理由を出す。 */
   function tx(spec) {
     if (spec.intentTag !== 'notes.edit') flushNotes();
+    if (spec.intentTag === 'node.geometry' && spec.steps) spec = { ...spec, steps: fitGeometryToAutoLayout(spec.steps) };
     if (!spec.steps || !spec.steps.length) return null;
-    if (spec.intentTag === 'node.geometry') spec = { ...spec, steps: detachForMove(spec.steps) };
     try {
       const t = SM.commit(st.doc, { selectionBefore: st.sel.slice(), selectionAfter: spec.selectionAfter || st.sel.slice(), ...spec });
       if (spec.selectionAfter) st.sel = spec.selectionAfter.slice();
@@ -316,20 +316,25 @@
     }
     return steps;
   }
-  /** Auto Layout のスロットでは transform.x / y が効かないため、位置を変える Step があればそのノードをスロットから外して自由配置にする。
-   * ドラッグ・矢印キー・数値入力・整列・リサイズは、すべて tx() からここを通る。 */
-  function detachForMove(steps) {
-    const out = [];
-    const seen = new Set();
+  /** Auto Layout のスロットでは transform が効かない。ドラッグ・矢印キー・数値入力・整列・リサイズは、すべて tx() からここを通る。
+   * スロットに単独のノードは、位置を変えるとスロットから外して自由配置にする。
+   * ほかのノードと並んでいるときに外すと、残りのノードが広がって重なるため、効かない座標は記録せずに並び順の変更だけを案内する。 */
+  function fitGeometryToAutoLayout(steps) {
+    const detach = [];
+    const stacked = new Set();
+    const geoKey = s => { const n = s.path.length; return s.op === 'set' && s.path[n - 2] === 'transform' && ['x', 'y', 'w', 'h'].includes(s.path[n - 1]) ? s.path[n - 1] : null; };
     for (const s of steps) {
-      const n = s.path.length;
-      if (s.op !== 'set' || s.path[n - 2] !== 'transform' || !['x', 'y'].includes(s.path[n - 1])) continue;
-      const id = s.path[n - 3];
+      const key = geoKey(s);
+      if (!key) continue;
+      const id = s.path[s.path.length - 3];
       const i = nodeInfo(id);
       const ph = i && !i.parent && i.node.slotId && layoutOf(slide()).placeholders.find(p => p.slotId === i.node.slotId);
-      if (ph && ph.autoLayout && !seen.has(id)) { seen.add(id); out.push({ op: 'unset', path: i.path.concat(['slotId']) }); }
+      if (!ph || !ph.autoLayout) continue;
+      if (slide().nodes.filter(m => m.slotId === i.node.slotId).length > 1) stacked.add(id);
+      else if ((key === 'x' || key === 'y') && !detach.some(d => d.path[d.path.length - 2] === id)) detach.push({ op: 'unset', path: i.path.concat(['slotId']) });
     }
-    return out.concat(steps);
+    if (stacked.size) toast('Auto Layout の中では並び順だけ変えられます（ドラッグか矢印キーで入れ替えます）');
+    return detach.concat(steps.filter(s => !(geoKey(s) && stacked.has(s.path[s.path.length - 3]))));
   }
   /** Auto Layout の並び（スロットの autoLayout・stack グループ）に属するなら、その兄弟一覧と軸。 */
   function stackOf(id) {
@@ -642,6 +647,19 @@
     tx({ intentTag: 'node.style', summary: '重なり順', steps: SM.zOrderSteps(container, infos[0].path.slice(0, -1), st.sel, mode) });
   }
   function keyNudge(dx, dy) {
+    // Auto Layout の並びの中では、ドラッグと同じく主軸方向の矢印で隣と入れ替える
+    const stack = st.sel.length === 1 ? stackOf(st.sel[0]) : null;
+    if (stack) {
+      const along = stack.axis === 'x' ? dx : dy;
+      if (!along) { toast('Auto Layout の中では並び順だけ変えられます（並ぶ向きの矢印キーで入れ替えます）'); return; }
+      const id = st.sel[0];
+      const k = stack.siblings.findIndex(n => n.id === id);
+      const neighbor = stack.siblings[k + Math.sign(along)];
+      if (!neighbor) return;
+      const container = stack.path.length === 3 ? slide().nodes : stack.siblings;
+      tx({ intentTag: 'node.geometry', summary: '並び順を変更', steps: [{ op: 'move', path: stack.path.concat([id]), index: container.indexOf(neighbor) }] });
+      return;
+    }
     const steps = st.sel.map(nodeInfo).filter(i => i && !i.node.locked).flatMap(i => {
       const r = st.geo[i.node.id];
       return rectSteps(i.node.id, { ...r, x: r.x + dx, y: r.y + dy });

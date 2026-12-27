@@ -480,6 +480,60 @@ class SidecarPlaywrightTest(_Tmp):
             self.assertEqual(errors, [])
             browser.close()
 
+    def test_cards_in_a_shared_auto_layout_slot_never_overlap(self) -> None:
+        """指摘 H: 並んだ KPI の 1 枚を矢印キーやリサイズで操作しても、スロットから外れず、3 枚が重ならない。"""
+        from playwright.sync_api import sync_playwright
+
+        cards = ["nd_kpi_p95", "nd_kpi_edge", "nd_kpi_jitter"]
+        with _ServerFixture(self.deck, data_dir=self.data_dir) as srv, sync_playwright() as p:
+            browser = p.chromium.launch()
+            page = browser.new_page(viewport={"width": 1600, "height": 1000}, bypass_csp=True)
+            errors: list[str] = []
+            page.on("pageerror", lambda e: errors.append(str(e)))
+            page.goto(srv.base_url + "/")
+            page.wait_for_function("document.body.dataset.mode === 'deck'")
+            page.click('.sorter-list li[data-slide="sl_02"] .thumb')
+            page.wait_for_function("window.__sidecar.state.slideId === 'sl_02' && window.__sidecar.geo().nd_kpi_edge")
+            self._wait_preview(page)
+            original = {c: self._node(page, c)["transform"] for c in cards}
+
+            def assert_no_overlap(label: str) -> None:
+                geo = page.evaluate("window.__sidecar.geo()")
+                rects = sorted((geo[c] for c in cards), key=lambda r: r["x"])
+                for a, b in zip(rects, rects[1:]):
+                    self.assertLessEqual(a["x"] + a["w"], b["x"] + 0.5, f"{label}: {rects}")
+                for c in cards:
+                    self.assertEqual(self._node(page, c).get("slotId"), "kpis", f"{label}: {c} stays in the slot")
+
+            # 主軸（横）の矢印キーは、隣のカードとの入れ替えになる
+            page.mouse.click(*self._point(page, "nd_kpi_edge"))
+            page.locator("#adorner").focus()
+            page.keyboard.press("ArrowRight")
+            self._wait_preview(page)
+            order = page.evaluate("window.__sidecar.ir().slides.find(s => s.slideId === 'sl_02').nodes.filter(n => n.slotId === 'kpis').map(n => n.id)")
+            self.assertEqual(order, ["nd_kpi_p95", "nd_kpi_jitter", "nd_kpi_edge"])
+            assert_no_overlap("ArrowRight")
+            # 交差軸の矢印キーは何も記録しない
+            page.keyboard.press("ArrowDown")
+            self._wait_preview(page)
+            assert_no_overlap("ArrowDown")
+            # 右端のハンドルで幅を縮めても、効かない座標は記録されず、重ならない
+            page.mouse.click(*self._point(page, "nd_kpi_p95"))
+            handle = page.locator('.ad-handle[data-handle="e"]').bounding_box()
+            hx, hy = handle["x"] + handle["width"] / 2, handle["y"] + handle["height"] / 2
+            page.mouse.move(hx, hy)
+            page.mouse.down()
+            page.mouse.move(hx - 80, hy, steps=6)
+            page.mouse.up()
+            self._wait_preview(page)
+            assert_no_overlap("resize")
+            for c in cards:
+                self.assertEqual(self._node(page, c)["transform"], original[c], f"{c}: transform is untouched")
+                self.assertEqual(self._node(page, c)["provenance"]["humanOverrides"], {}, f"{c}: no ineffective override")
+            self.assertIn("並び順だけ", page.locator("#toast").inner_text())
+            self.assertEqual(errors, [])
+            browser.close()
+
     def test_align_nudge_remerge_during_save_and_notes_in_pptx(self) -> None:
         """2 往復目の指摘 A・D・F・G: 揃えの変更を保存できる、矢印キーで Auto Layout から外れて動く、
         409 の自動統合を待つ間の編集が残る、入力直後のノードが .pptx に入る。"""
